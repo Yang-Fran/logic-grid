@@ -113,6 +113,12 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   }
 
   void _startNewGame([MinesweeperConfig? config]) {
+    // If abandoning an actively played board, record it honestly as a loss.
+    if (_board.status == MinesweeperStatus.playing &&
+        (_board.revealedCount > _board.preRevealedCount + 1 ||
+            _board.flagCount > 0)) {
+      StorageService.instance.recordLoss(_config.recordKey);
+    }
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
     StorageService.instance.clearSave(_saveKey);
@@ -475,45 +481,6 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         MinesweeperVariant.hell => '地狱残局',
       };
 
-  void _openGuideSheet() {
-    showGameGuideSheet(
-      context,
-      code: 'MINESWEEPER',
-      title: '扫雷',
-      subtitle: '三模式玩法说明与进阶推理思路',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '经典 / 烧脑 / 地狱三种模式',
-          body: '经典：首击开阔的标准盘面；烧脑：高雷密并预开适度冗余数字，节奏紧凑；地狱：6×6~10×8 小盘残局，零冗余线索，必须运用多格耦合反证或全局剩雷数破局。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '双模式反转 + 快捷开格 + 逻辑提示',
-          body: '底部按钮一键反转点按与长按行为并自动记忆；点击已满足旗数的数字格可快捷开格；卡壳时可点右上角灯泡消耗少量灵感点查看线索高亮或完整推演。',
-        ),
-        GuideSection(
-          indexLabel: '03',
-          title: '4 层核心推理思路',
-          body: 'L1 单格直推 → L2 相邻两格区域做差（“1-2”式及其延伸）→ L3 串联多格假设反证 → L4 结合顶部剩余雷数在全局多个独立区域间做总数博弈。',
-        ),
-      ],
-      algorithmSubtitle: '4 层分层证明求解器 + 极小锚点剪枝 + 剩雷全局耦合',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '4 层严格优先级证明求解器',
-          body: '求解器按 L1（单格）→ L2（双格差集）→ L3（局部连通分量精确回溯）→ L4（全局剩余雷数跨分量区间裁剪）逐层推进，精准量化每一局的真实逻辑深度。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '烧脑模式 vs 地狱残局的构造区别',
-          body: '烧脑模式在极小锚点剪枝后额外多开约 25% 冗余数字格，把推理量控制在流畅的 L2 节奏；地狱模式则在紧凑小盘面上保持零冗余，并主动筛选触发 L3/L4 深层推理的纯逻辑残局。',
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -564,11 +531,6 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                   ? cs.primary
                   : cs.onSurfaceVariant.withValues(alpha: 0.35),
             ),
-          ),
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 20),
           ),
           IconButton(
             tooltip: '适配全盘',
@@ -643,64 +605,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
             ),
           ),
 
-          // Active Hint Banner
-          if (_activeHint != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: _activeHint!.hasConflict
-                    ? cs.error.withValues(alpha: 0.12)
-                    : cs.primary.withValues(alpha: 0.10),
-                border: Border(
-                  bottom: BorderSide(color: cs.outlineVariant, width: 1),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _activeHint!.hasConflict
-                              ? '发现逻辑矛盾'
-                              : _activeHint!.tier.label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: _activeHint!.hasConflict
-                                ? cs.error
-                                : cs.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _activeHint!.hasConflict
-                              ? _activeHint!.explanation
-                              : (_hintShowTarget
-                                  ? _activeHint!.explanation
-                                  : (_activeHint!.clueIndices.isNotEmpty
-                                      ? '请观察高亮的 ${_activeHint!.clueIndices.length} 个线索数字，可推出下一步（再点 💡 可展开结论）'
-                                      : '请结合顶部剩余雷数做全局推演（再点 💡 可展开结论）')),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(_clearHint),
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                  ),
-                ],
-              ),
-            ),
-
-          // Edge-to-edge Swiss board viewport
+          // Edge-to-edge Swiss board viewport (hint floats inside Stack so board never shifts!)
           Expanded(
             child: Container(
               color: bc.boardBackground,
@@ -729,6 +634,72 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                       ),
                     ),
                   ),
+                  if (_activeHint != null)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      right: 10,
+                      child: Material(
+                        elevation: 4,
+                        color: cs.surfaceContainerLowest,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(3),
+                          side: BorderSide(
+                            color: _activeHint!.hasConflict
+                                ? cs.error
+                                : cs.primary,
+                            width: 1.4,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _activeHint!.hasConflict
+                                          ? '发现逻辑矛盾'
+                                          : _activeHint!.tier.label,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: _activeHint!.hasConflict
+                                            ? cs.error
+                                            : cs.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _activeHint!.hasConflict
+                                          ? _activeHint!.explanation
+                                          : (_hintShowTarget
+                                              ? _activeHint!.explanation
+                                              : (_activeHint!
+                                                      .clueIndices.isNotEmpty
+                                                  ? '请观察高亮的 ${_activeHint!.clueIndices.length} 个线索数字（再点 💡 可看结论）'
+                                                  : '请结合顶部剩余雷数推演（再点 💡 可看结论）')),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: cs.onSurface,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => setState(_clearHint),
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_board.status == MinesweeperStatus.generating)
                     Container(
                       color: cs.surface.withValues(alpha: 0.7),
