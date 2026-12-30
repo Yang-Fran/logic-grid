@@ -54,13 +54,11 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
     final hasSave = StorageService.instance.hasSave('minesweeper');
     final presets = MinesweeperConfig.presetsFor(_variant);
 
-    var totalWins = 0;
     var totalGames = 0;
     var totalMines = 0;
     double? best3bv;
     for (final p in presets) {
       final r = StorageService.instance.getRecord(p.recordKey);
-      totalWins += r.wins;
       totalGames += r.totalGames;
       totalMines += r.totalMinesCleared;
       if (r.bestThreeBvPerSec != null &&
@@ -68,9 +66,6 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
         best3bv = r.bestThreeBvPerSec;
       }
     }
-    final winRateStr = totalGames == 0
-        ? '--'
-        : '${((totalWins / totalGames) * 100).round()}%';
 
     return Scaffold(
       appBar: AppBar(
@@ -162,13 +157,6 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
                 children: [
                   Expanded(
                     child: _HubMetric(label: '累计对局', value: '$totalGames'),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _HubMetric(
-                      label: '胜局 / 胜率',
-                      value: '$totalWins · $winRateStr',
-                    ),
                   ),
                   VerticalDivider(width: 1, color: cs.outlineVariant),
                   Expanded(

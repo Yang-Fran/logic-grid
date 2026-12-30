@@ -132,11 +132,9 @@ class NonogramConfig {
   );
 
   static const classicPresets = <NonogramConfig>[
-    size5,
     size8,
     size10,
     portrait12x8,
-    portrait12x10,
   ];
   static const endgamePresets = <NonogramConfig>[
     endgame5x5,

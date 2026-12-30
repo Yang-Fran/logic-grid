@@ -52,9 +52,6 @@ class _NonogramHubScreenState extends State<NonogramHubScreen> {
       perfectWins += r.perfectWins;
       if (r.bestStreak > bestStreak) bestStreak = r.bestStreak;
     }
-    final winRateStr = totalGames == 0
-        ? '--'
-        : '${((totalWins / totalGames) * 100).round()}%';
     final perfectRateStr = totalWins == 0
         ? '--'
         : '${((perfectWins / totalWins) * 100).round()}%';
@@ -147,13 +144,6 @@ class _NonogramHubScreenState extends State<NonogramHubScreen> {
                 children: [
                   Expanded(
                     child: _HubMetric(label: '累计对局', value: '$totalGames'),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _HubMetric(
-                      label: '胜局 / 胜率',
-                      value: '$totalWins · $winRateStr',
-                    ),
                   ),
                   VerticalDivider(width: 1, color: cs.outlineVariant),
                   Expanded(
