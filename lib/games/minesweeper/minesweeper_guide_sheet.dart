@@ -261,7 +261,7 @@ class _MiniBoardDiagram extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         border: Border.all(color: cs.outlineVariant),
@@ -270,9 +270,9 @@ class _MiniBoardDiagram extends StatelessWidget {
       child: Center(
         child: CustomPaint(
           size: switch (kind) {
-            _DiagramKind.l1 => const Size(210, 74),
-            _DiagramKind.l2 => const Size(240, 78),
-            _DiagramKind.l4 => const Size(260, 86),
+            _DiagramKind.l1 => const Size(210, 72),
+            _DiagramKind.l2 => const Size(240, 74),
+            _DiagramKind.l4 => const Size(260, 88),
           },
           painter: _MiniDiagramPainter(
             kind: kind,
@@ -314,15 +314,14 @@ class _MiniDiagramPainter extends CustomPainter {
     required bool isHidden,
     String? text,
     Color? textColor,
-    Color? borderOverride,
   }) {
     canvas.drawRect(rect, Paint()..color = isHidden ? hidden : surface);
     canvas.drawRect(
       rect,
       Paint()
-        ..color = borderOverride ?? muted
+        ..color = muted
         ..style = PaintingStyle.stroke
-        ..strokeWidth = borderOverride != null ? 2.0 : 1.0,
+        ..strokeWidth = 1.0,
     );
     if (text != null) {
       final tp = TextPainter(
@@ -343,6 +342,18 @@ class _MiniDiagramPainter extends CustomPainter {
     }
   }
 
+  /// Drawn in a second pass (slightly inset) so adjacent cell fills never
+  /// cover or clip the highlight frame.
+  void _drawHighlight(Canvas canvas, Rect rect, Color color) {
+    canvas.drawRect(
+      rect.deflate(1.0),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+  }
+
   void _drawCaption(Canvas canvas, String text, Offset pos, Color color) {
     final tp = TextPainter(
       text: TextSpan(
@@ -361,56 +372,69 @@ class _MiniDiagramPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const s = 32.0;
+    const safeGreen = Color(0xFF15803D);
     switch (kind) {
       case _DiagramKind.l1:
-        // 2x2 mini corner: top-left=1, top-right=0, bottom-left=0, bottom-right=hidden(MINE!)
-        _drawCell(canvas, const Rect.fromLTWH(8, 5, s, s),
-            isHidden: false, text: '1', textColor: accent, borderOverride: accent);
-        _drawCell(canvas, const Rect.fromLTWH(8 + s, 5, s, s), isHidden: false);
-        _drawCell(canvas, const Rect.fromLTWH(8, 5 + s, s, s), isHidden: false);
-        _drawCell(canvas, const Rect.fromLTWH(8 + s, 5 + s, s, s),
-            isHidden: true, text: '雷', textColor: danger, borderOverride: danger);
-        _drawCaption(canvas, '仅剩 1 格未开', const Offset(88, 18), ink);
-        _drawCaption(canvas, '→ 此格必为雷', const Offset(88, 38), danger);
+        const r00 = Rect.fromLTWH(8, 4, s, s);
+        const r01 = Rect.fromLTWH(8 + s, 4, s, s);
+        const r10 = Rect.fromLTWH(8, 4 + s, s, s);
+        const r11 = Rect.fromLTWH(8 + s, 4 + s, s, s);
+        _drawCell(canvas, r00, isHidden: false, text: '1', textColor: accent);
+        _drawCell(canvas, r01, isHidden: false);
+        _drawCell(canvas, r10, isHidden: false);
+        _drawCell(canvas, r11, isHidden: true, text: '雷', textColor: danger);
+        _drawHighlight(canvas, r00, accent);
+        _drawHighlight(canvas, r11, danger);
+        _drawCaption(canvas, '仅剩 1 格未开', const Offset(88, 17), ink);
+        _drawCaption(canvas, '→ 此格必为雷', const Offset(88, 37), danger);
 
       case _DiagramKind.l2:
-        // Row 0: [1] [2] [ ] ; Row 1: [A] [B] [C=雷]
-        _drawCell(canvas, const Rect.fromLTWH(8, 6, s, s),
-            isHidden: false, text: '1', textColor: accent, borderOverride: accent);
-        _drawCell(canvas, const Rect.fromLTWH(8 + s, 6, s, s),
-            isHidden: false, text: '2', textColor: const Color(0xFF15803D), borderOverride: accent);
-        _drawCell(canvas, const Rect.fromLTWH(8 + s * 2, 6, s, s), isHidden: false);
+        const r00 = Rect.fromLTWH(8, 5, s, s);
+        const r01 = Rect.fromLTWH(8 + s, 5, s, s);
+        const r02 = Rect.fromLTWH(8 + s * 2, 5, s, s);
+        const r10 = Rect.fromLTWH(8, 5 + s, s, s);
+        const r11 = Rect.fromLTWH(8 + s, 5 + s, s, s);
+        const r12 = Rect.fromLTWH(8 + s * 2, 5 + s, s, s);
 
-        _drawCell(canvas, const Rect.fromLTWH(8, 6 + s, s, s),
+        _drawCell(canvas, r00, isHidden: false, text: '1', textColor: accent);
+        _drawCell(canvas, r01, isHidden: false, text: '2', textColor: safeGreen);
+        _drawCell(canvas, r02, isHidden: false);
+
+        _drawCell(canvas, r10,
             isHidden: true, text: 'A', textColor: ink.withValues(alpha: 0.65));
-        _drawCell(canvas, const Rect.fromLTWH(8 + s, 6 + s, s, s),
+        _drawCell(canvas, r11,
             isHidden: true, text: 'B', textColor: ink.withValues(alpha: 0.65));
-        _drawCell(canvas, const Rect.fromLTWH(8 + s * 2, 6 + s, s, s),
-            isHidden: true, text: 'C', textColor: danger, borderOverride: danger);
+        _drawCell(canvas, r12, isHidden: true, text: 'C', textColor: danger);
 
-        _drawCaption(canvas, 'A+B = 1 雷', const Offset(116, 16), ink);
-        _drawCaption(canvas, 'A+B+C = 2 雷', const Offset(116, 33), ink);
-        _drawCaption(canvas, '→ C 必为雷', const Offset(116, 51), danger);
+        _drawHighlight(canvas, r00, accent);
+        _drawHighlight(canvas, r01, accent);
+        _drawHighlight(canvas, r12, danger);
+
+        _drawCaption(canvas, 'A+B = 1 雷', const Offset(116, 14), ink);
+        _drawCaption(canvas, 'A+B+C = 2 雷', const Offset(116, 31), ink);
+        _drawCaption(canvas, '→ C 必为雷', const Offset(116, 49), danger);
 
       case _DiagramKind.l4:
-        // Left region: [1][?][?] ; Right region: [1][?][?] ; Isolated: [安全]
         _drawCaption(canvas, '剩余总雷数 = 2', const Offset(6, 2), danger);
         const top = 24.0;
-        _drawCell(canvas, const Rect.fromLTWH(6, top, s, s),
-            isHidden: false, text: '1', textColor: accent, borderOverride: accent);
-        _drawCell(canvas, const Rect.fromLTWH(6 + s, top, s, s), isHidden: true, text: '?');
+        const l0 = Rect.fromLTWH(6, top, s, s);
+        const l1 = Rect.fromLTWH(6 + s, top, s, s);
+        const m0 = Rect.fromLTWH(84, top, s, s);
+        const m1 = Rect.fromLTWH(84 + s, top, s, s);
+        const iso = Rect.fromLTWH(168, top, s, s);
 
-        _drawCell(canvas, const Rect.fromLTWH(84, top, s, s),
-            isHidden: false, text: '1', textColor: accent, borderOverride: accent);
-        _drawCell(canvas, const Rect.fromLTWH(84 + s, top, s, s), isHidden: true, text: '?');
+        _drawCell(canvas, l0, isHidden: false, text: '1', textColor: accent);
+        _drawCell(canvas, l1, isHidden: true, text: '?');
+        _drawCell(canvas, m0, isHidden: false, text: '1', textColor: accent);
+        _drawCell(canvas, m1, isHidden: true, text: '?');
+        _drawCell(canvas, iso, isHidden: true, text: '安', textColor: safeGreen);
 
-        _drawCell(canvas, const Rect.fromLTWH(168, top, s, s),
-            isHidden: true,
-            text: '安',
-            textColor: const Color(0xFF15803D),
-            borderOverride: const Color(0xFF15803D));
-        _drawCaption(canvas, '两处已占 2 雷', const Offset(6, 64), ink);
-        _drawCaption(canvas, '→ 孤立格必安全', const Offset(146, 64), const Color(0xFF15803D));
+        _drawHighlight(canvas, l0, accent);
+        _drawHighlight(canvas, m0, accent);
+        _drawHighlight(canvas, iso, safeGreen);
+
+        _drawCaption(canvas, '两处已占 2 雷', const Offset(6, 66), ink);
+        _drawCaption(canvas, '→ 孤立格必安全', const Offset(146, 66), safeGreen);
     }
   }
 

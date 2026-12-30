@@ -3,8 +3,8 @@ import 'dart:math';
 
 enum MinesweeperVariant {
   classic('经典', '从安全格出发，标准雷密纯逻辑推演'),
-  brainburner('烧脑', '高雷密配合适度冗余线索，节奏紧凑'),
-  hell('地狱', '紧凑小盘残局，强制包含深层耦合反证或剩雷推演');
+  brainburner('烧脑', '高密度雷区，线索充足、节奏紧凑'),
+  hell('地狱', '小盘高难残局，步步硬核的深度推理');
 
   const MinesweeperVariant(this.label, this.description);
 
@@ -230,6 +230,12 @@ class MinesweeperConfig {
   String get recordKey => 'mines_$id';
   String get sizeText => '$rows×$cols · $mines雷';
   String get compactSize => '$rows×$cols';
+  String get displayBadge =>
+      label.contains(compactSize) ? label : '$label · $compactSize';
+  String get subtitleText =>
+      label.contains(compactSize)
+          ? '$label · $mines雷'
+          : '$label · $compactSize · $mines雷';
   double get density => mines / (rows * cols);
 
   Map<String, dynamic> toJson() => {

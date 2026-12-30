@@ -374,7 +374,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
       await showVictoryDialog(
         context,
         gameTitle: _screenTitle,
-        difficultyLabel: '${_config.label} ${_config.compactSize}',
+        difficultyLabel: _config.displayBadge,
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
         extraMetricLabel: '3BV/s',
@@ -544,26 +544,30 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         titleSpacing: 0,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(
-              child: Text(_screenTitle, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                borderRadius: BorderRadius.circular(3),
+            Text(
+              _screenTitle,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
               ),
-              child: Text(
-                '${_config.label} ${_config.compactSize}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              _config.subtitleText,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
