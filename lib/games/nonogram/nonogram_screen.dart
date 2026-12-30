@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/currency_service.dart';
+import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/game_modals.dart';
@@ -25,10 +26,11 @@ class NonogramScreen extends StatefulWidget {
 
 class _NonogramScreenState extends State<NonogramScreen> {
   static const String _saveKey = 'nonogram';
-  static const double _cellSize = 34.0;
-  static const double _clueStep = 16.5;
+  static const double _cellSize = 36.0;
+  static const double _clueStep = 17.0;
   static const double _cluePad = 8.0;
   static const Duration _longPressDuration = Duration(milliseconds: 260);
+  static const Duration _settleDelay = Duration(milliseconds: 320);
 
   late NonogramConfig _config;
   NonogramGameState? _game;
@@ -36,8 +38,22 @@ class _NonogramScreenState extends State<NonogramScreen> {
   NonogramTool _tool = NonogramTool.fill;
   late bool _autoCrossCompleted;
   bool _usedUndo = false;
+
   Timer? _longPressTimer;
   (int, int)? _longPressCell;
+  Timer? _settleTimer;
+
+  // Settled visual states (updated after 320ms settle delay so long-press reverse
+  // and rapid taps never get hijacked by premature auto-cross or clue dimming)
+  List<bool> _settledRowDone = const [];
+  List<bool> _settledColDone = const [];
+  List<bool> _conflictRows = const [];
+  List<bool> _conflictCols = const [];
+
+  // Floating logic hint overlay
+  NonogramHint? _activeHint;
+  bool _hintShowTarget = false;
+
   final ZoomableBoardController _viewportController =
       ZoomableBoardController(padding: 4.0);
 
@@ -50,12 +66,13 @@ class _NonogramScreenState extends State<NonogramScreen> {
     _autoCrossCompleted = StorageService.instance.loadNonogramAutoCross();
     if (widget.resumeSaved && _tryRestoreSave()) {
       _generating = false;
+      _syncSettledIndicators();
       if (_game != null && !_game!.isWon) {
         _startClock();
       }
     } else {
       _config = widget.initialConfig ?? NonogramConfig.size10;
-      _loadNewPuzzle(_config);
+      _loadNewPuzzle(_config, recordAbandon: false);
     }
   }
 
@@ -64,8 +81,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
     if (data == null) return false;
     try {
       _config = NonogramConfig.fromJson(data['config'] as Map<String, dynamic>);
-      _game =
-          NonogramGameState.fromJson(data['game'] as Map<String, dynamic>);
+      _game = NonogramGameState.fromJson(data['game'] as Map<String, dynamic>);
       _elapsedSeconds = (data['elapsedSeconds'] as int?) ?? 0;
       _usedUndo = (data['usedUndo'] as bool?) ?? false;
       return !_game!.isWon;
@@ -94,18 +110,73 @@ class _NonogramScreenState extends State<NonogramScreen> {
     _persistGame();
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
+    _settleTimer?.cancel();
     _viewportController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadNewPuzzle(NonogramConfig config) async {
+  void _clearHint() {
+    if (_activeHint != null) {
+      _activeHint = null;
+      _hintShowTarget = false;
+    }
+  }
+
+  void _syncSettledIndicators() {
+    final game = _game;
+    if (game == null) return;
+    final p = game.puzzle;
+    _settledRowDone = [
+      for (var r = 0; r < p.rows; r++) game.isRowSatisfied(r),
+    ];
+    _settledColDone = [
+      for (var c = 0; c < p.cols; c++) game.isColSatisfied(c),
+    ];
+    _conflictRows = [
+      for (var r = 0; r < p.rows; r++) game.isRowConflicted(r),
+    ];
+    _conflictCols = [
+      for (var c = 0; c < p.cols; c++) game.isColConflicted(c),
+    ];
+  }
+
+  void _scheduleSettle({required bool allowAutoCross}) {
+    _settleTimer?.cancel();
+    _settleTimer = Timer(_settleDelay, () {
+      if (!mounted) return;
+      final game = _game;
+      if (game == null || game.isStrokeActive || game.isWon) return;
+
+      var autoCrossed = false;
+      if (allowAutoCross && _autoCrossCompleted) {
+        autoCrossed = game.applyAutoCrossCompletedLines();
+        if (autoCrossed) {
+          HapticService.selection();
+          _persistGame();
+        }
+      }
+      _syncSettledIndicators();
+      setState(() {});
+    });
+  }
+
+  Future<void> _loadNewPuzzle(
+    NonogramConfig config, {
+    bool recordAbandon = true,
+  }) async {
+    if (recordAbandon && _game != null && !_game!.isWon && _game!.hasAnyMarks) {
+      StorageService.instance.recordLoss(_config.recordKey);
+    }
     _clockTimer?.cancel();
+    _longPressTimer?.cancel();
+    _settleTimer?.cancel();
     StorageService.instance.clearSave(_saveKey);
     setState(() {
       _config = config;
       _generating = true;
       _elapsedSeconds = 0;
       _usedUndo = false;
+      _clearHint();
     });
 
     final puzzle = await generateNonogramAsync(config);
@@ -114,6 +185,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
     setState(() {
       _game = NonogramGameState(puzzle);
       _generating = false;
+      _syncSettledIndicators();
     });
 
     _startClock();
@@ -136,10 +208,10 @@ class _NonogramScreenState extends State<NonogramScreen> {
   }
 
   double _rowHeaderWidth(NonogramPuzzle p) =>
-      math.max(36.0, p.maxRowClueCount * _clueStep + _cluePad);
+      math.max(38.0, p.maxRowClueCount * _clueStep + _cluePad);
 
   double _colHeaderHeight(NonogramPuzzle p) =>
-      math.max(36.0, p.maxColClueCount * _clueStep + _cluePad);
+      math.max(38.0, p.maxColClueCount * _clueStep + _cluePad);
 
   (int, int)? _cellAt(Offset contentPoint, NonogramPuzzle p) {
     final left = _rowHeaderWidth(p);
@@ -159,16 +231,20 @@ class _NonogramScreenState extends State<NonogramScreen> {
     final cell = _cellAt(contentPoint, game.puzzle);
     if (cell == null) return;
 
+    // Cancel any pending auto-cross / line-dim settle timer so fast consecutive
+    // strokes or long-press tool flips are never disrupted!
+    _settleTimer?.cancel();
     _longPressTimer?.cancel();
     _longPressCell = cell;
 
     final mutated = game.beginStroke(cell.$1, cell.$2, _tool);
     if (mutated) {
+      _clearHint();
       HapticFeedback.selectionClick();
     }
     setState(() {});
 
-    // Holding stationary on the start cell flips this stroke to the opposite tool!
+    // Holding stationary on the start cell flips this stroke to the opposite tool
     _longPressTimer = Timer(_longPressDuration, () {
       if (!mounted || _longPressCell != cell || !game.isStrokeActive) return;
       final opposite = _tool == NonogramTool.fill
@@ -197,6 +273,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
 
     final mutated = game.continueStroke(r, c);
     if (mutated) {
+      _clearHint();
       HapticFeedback.selectionClick();
     }
     setState(() {});
@@ -208,11 +285,13 @@ class _NonogramScreenState extends State<NonogramScreen> {
     final game = _game;
     if (game == null || !game.isStrokeActive) return;
     final wasWon = game.isWon;
-    game.endStroke(autoCrossCompletedLines: _autoCrossCompleted);
+    final committedAction = game.endStroke(autoCrossCompletedLines: false);
     _persistGame();
-    setState(() {});
 
     if (!wasWon && game.isWon) {
+      _settleTimer?.cancel();
+      _syncSettledIndicators();
+      setState(() {});
       HapticFeedback.mediumImpact();
       _clockTimer?.cancel();
       final outcome = await StorageService.instance.recordWin(
@@ -220,8 +299,12 @@ class _NonogramScreenState extends State<NonogramScreen> {
         _elapsedSeconds,
         isPerfect: !_usedUndo,
       );
-      final cells = _config.rows * _config.cols;
-      final tier = cells >= 300 ? 4 : cells >= 140 ? 3 : cells >= 64 ? 2 : 1;
+      final tier = switch (_config.variant) {
+        NonogramVariant.deep => _config.rows >= 10 ? 4 : 3,
+        NonogramVariant.standard =>
+          _config.rows * _config.cols >= 100 ? 3 : 2,
+        NonogramVariant.casual => 1,
+      };
       final earned = CurrencyService.rewardForPuzzle(
         tier: tier,
         isNewBest: outcome.isNewBest,
@@ -231,16 +314,20 @@ class _NonogramScreenState extends State<NonogramScreen> {
       setState(() {});
       await showVictoryDialog(
         context,
-        gameTitle: '数织',
-        difficultyLabel: '${_config.label} ${_config.sizeText}',
+        gameTitle: _screenTitle,
+        difficultyLabel: _config.displayBadge,
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
         extraMetricLabel: '评价',
         extraMetricValue: _usedUndo ? '通关' : '无撤销完美',
         coinsEarned: earned,
-        onNewGame: () => _loadNewPuzzle(_config),
+        onNewGame: () => _loadNewPuzzle(_config, recordAbandon: false),
       );
+      return;
     }
+
+    setState(() {});
+    _scheduleSettle(allowAutoCross: committedAction == StrokeAction.fill);
   }
 
   void _onPointerCancel() {
@@ -250,56 +337,125 @@ class _NonogramScreenState extends State<NonogramScreen> {
     if (game == null || !game.isStrokeActive) return;
     game.cancelStroke();
     setState(() {});
+    _scheduleSettle(allowAutoCross: false);
   }
 
-  void _openGuideSheet() {
-    showGameGuideSheet(
-      context,
-      code: '02 · NONOGRAM',
-      title: '数织',
-      subtitle: '玩法规则、首格锁态手势与常用推理思路',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '每行左侧和每列顶部的数字，表示该行/列中连续涂黑方块的长度及顺序（两段黑块之间至少隔 1 个空白格）。所有行列同时满足提示即通关。',
+  Future<void> _openHintSheet() async {
+    final game = _game;
+    if (game == null || _generating || game.isWon) return;
+
+    final hint = findNonogramHint(game);
+    if (hint == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前没有可推导的新提示')),
+      );
+      return;
+    }
+
+    // Conflicts are always reported for FREE
+    if (hint.hasConflict) {
+      HapticService.heavy();
+      _syncSettledIndicators();
+      setState(() {
+        _activeHint = hint;
+        _hintShowTarget = false;
+      });
+      return;
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final alreadyLight =
+        _activeHint != null && !_activeHint!.hasConflict && !_hintShowTarget;
+    final fullCost = alreadyLight ? 1 : 2;
+    final balance = CurrencyService.instance.balance;
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: cs.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '逻辑提示',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '余额 ◆ $balance',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '当前可推层级：${hint.tier.label}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 14),
+              if (!alreadyLight) ...[
+                _HintOptionTile(
+                  title: '轻提示 · 高亮关键行或列',
+                  subtitle: '指出推理层级并高亮可突破的那一行/列，具体格子留给你推',
+                  cost: 1,
+                  canAfford: balance >= 1,
+                  onTap: () => Navigator.of(ctx).pop('light'),
+                ),
+                const SizedBox(height: 8),
+              ],
+              _HintOptionTile(
+                title: alreadyLight ? '展开完整提示 · 标出目标格' : '完整提示 · 行列 + 目标格结论',
+                subtitle: '直接框出下一步必涂黑或必留空的目标格',
+                cost: fullCost,
+                canAfford: balance >= fullCost,
+                onTap: () => Navigator.of(ctx).pop('full'),
+              ),
+            ],
+          ),
         ),
-        GuideSection(
-          indexLabel: '02',
-          title: '首格锁态画笔 + 长按反切工具 + 轴向锁定',
-          body: '涂黑模式下：从空白/叉格起手拖动为批量涂黑，从黑格起手为批量抹黑；打叉模式拖动保护黑格。原地长按约 0.26 秒会震动并临时切换为另一工具（松手即单标，不松手直接拖即可批量涂/叉）。拖动自动锁定横/竖轴向，顶栏实时显示长度 LEN。',
-        ),
-        GuideSection(
-          indexLabel: '03',
-          title: '推荐推理思路',
-          body: '① 先找数字总和最大的行/列，用“左右极值重叠法”锁定必黑格；② 边缘已确定涂黑时，顺势往内延伸长度；③ 打开「自动补×」，每完成一行/列会自动标叉，极大减少视觉干扰。',
-        ),
-      ],
-      algorithmSubtitle: 'O(L·K) 前后缀动态规划线求解器 + 唯一解筛选',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '为什么不用暴力枚举整行？',
-          body: '一行 20 格、5 段提示的组合数可达上万种。本引擎采用前后缀动态规划（DP），单行推导复杂度仅为 O(L × K)，微秒级即可完成。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '前后缀可达表 pref[i][j] & suff[i][j]',
-          body: '正向计算前 i 格能否合法匹配前 j 段提示，反向计算后段能否匹配剩余提示。两者结合即可在 O(1) 内判定任意一段提示能否合法落在位置 i。',
-        ),
-        GuideSection(
-          indexLabel: '03',
-          title: '差分数组判定必黑与必白格',
-          body: '用一维差分数组 O(1) 标记合法黑块区间，统计每个格子的 canBeOne / canBeZero。仅能为黑则锁定为黑，仅能为空则锁定为空。',
-        ),
-        GuideSection(
-          indexLabel: '04',
-          title: '行列交替传播验证唯一解',
-          body: '后台 Isolate 生成候选图后不断交替传播行列约束，只有通过纯线推导能 100% 唯一确定全部格子的盘面，才会被选为正式题目。',
-        ),
-      ],
+      ),
     );
+
+    if (choice == null) return;
+    final cost = choice == 'light' ? 1 : fullCost;
+    final paid = await CurrencyService.instance.spend(cost);
+    if (!paid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('灵感点不足，通关任意小游戏即可获取 ◆')),
+      );
+      return;
+    }
+
+    HapticService.selection();
+    setState(() {
+      _activeHint = hint;
+      _hintShowTarget = choice == 'full';
+    });
   }
+
+  String get _screenTitle => switch (_config.variant) {
+        NonogramVariant.casual => '数织 · 轻松',
+        NonogramVariant.standard => '数织',
+        NonogramVariant.deep => '数织 · 深度',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -319,47 +475,56 @@ class _NonogramScreenState extends State<NonogramScreen> {
         headerW + game.puzzle.cols * _cellSize + 4,
         headerH + game.puzzle.rows * _cellSize + 4,
       );
-      if (game.puzzle.cols >= 15) {
-        minInitialScale = 26.0 / _cellSize;
-      }
+      minInitialScale = game.puzzle.cols >= 12 ? 24.0 / _cellSize : 0.0;
     }
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         titleSpacing: 0,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Flexible(
-              child: Text('数织', overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                borderRadius: BorderRadius.circular(3),
+            Text(
+              _screenTitle,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
               ),
-              child: Text(
-                '${_config.label} ${_config.sizeText}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              _config.displayBadge,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: '玩法与算法说明',
-            onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
+            tooltip: '逻辑提示',
+            onPressed:
+                game != null && !_generating && !game.isWon ? _openHintSheet : null,
+            icon: Icon(
+              Icons.lightbulb_outline_rounded,
+              size: 20,
+              color: game != null && !_generating && !game.isWon
+                  ? cs.primary
+                  : cs.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
           ),
           IconButton(
             tooltip: '适配全盘',
             onPressed: () {
-              HapticFeedback.selectionClick();
+              HapticService.selection();
               _viewportController.fitToViewport(forceWholeBoard: true);
             },
             icon: const Icon(Icons.fit_screen_rounded, size: 20),
@@ -367,7 +532,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
           IconButton(
             tooltip: '新题',
             onPressed: () {
-              HapticFeedback.lightImpact();
+              HapticService.light();
               _loadNewPuzzle(_config);
             },
             icon: const Icon(Icons.refresh_rounded, size: 21),
@@ -387,13 +552,10 @@ class _NonogramScreenState extends State<NonogramScreen> {
             ),
             child: Row(
               children: [
-                _HudItem(
-                  label: 'TIME',
-                  value: formatDuration(_elapsedSeconds),
-                ),
+                _HudItem(label: 'TIME', value: formatDuration(_elapsedSeconds)),
                 Container(
                   width: 1,
-                  height: 24,
+                  height: 22,
                   margin: const EdgeInsets.symmetric(horizontal: 12),
                   color: cs.outlineVariant,
                 ),
@@ -406,9 +568,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
                 const Spacer(),
                 if (game != null && game.isStrokeActive)
                   Container(
-                    margin: const EdgeInsets.only(right: 8),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: cs.primary,
                       borderRadius: BorderRadius.circular(3),
@@ -422,79 +583,36 @@ class _NonogramScreenState extends State<NonogramScreen> {
                         color: cs.onPrimary,
                       ),
                     ),
-                  ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(3),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _autoCrossCompleted = !_autoCrossCompleted);
-                    StorageService.instance
-                        .saveNonogramAutoCross(_autoCrossCompleted);
-                  },
-                  child: Container(
+                  )
+                else if (game != null && game.puzzle.maxLogicTier >= 2)
+                  Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                     decoration: BoxDecoration(
-                      color: _autoCrossCompleted
-                          ? cs.primary.withValues(alpha: 0.14)
-                          : cs.surfaceContainer,
-                      border: Border.all(
-                        color: _autoCrossCompleted
-                            ? cs.primary
-                            : cs.outlineVariant,
-                      ),
+                      border: Border.all(color: cs.outlineVariant),
                       borderRadius: BorderRadius.circular(3),
                     ),
                     child: Text(
-                      _autoCrossCompleted ? '自动补× 开' : '自动补× 关',
+                      'L${game.puzzle.maxLogicTier}',
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: _autoCrossCompleted
-                            ? cs.primary
-                            : cs.onSurfaceVariant,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
 
-          // Edge-to-edge Zoomable Nonogram Canvas
+          // Board viewport with floating hint overlay
           Expanded(
             child: Container(
               color: bc.boardBackground,
-              child: _generating || game == null
-                  ? Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: cs.outlineVariant),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: cs.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const Text('正在用 DP 验证唯一解…'),
-                          ],
-                        ),
-                      ),
-                    )
-                  : ZoomableBoard(
+              child: Stack(
+                children: [
+                  if (game != null)
+                    ZoomableBoard(
                       controller: _viewportController,
                       contentSize: contentSize,
                       minInitialScale: minInitialScale,
@@ -512,13 +630,121 @@ class _NonogramScreenState extends State<NonogramScreen> {
                           headerH: headerH,
                           clueStep: _clueStep,
                           boardColors: bc,
+                          accentColor: cs.primary,
+                          errorColor: cs.error,
+                          settledRowDone: _settledRowDone,
+                          settledColDone: _settledColDone,
+                          conflictRows: _conflictRows,
+                          conflictCols: _conflictCols,
+                          hint: _activeHint,
+                          hintShowTarget: _hintShowTarget,
                         ),
                       ),
                     ),
+                  if (_activeHint != null)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      right: 10,
+                      child: Material(
+                        elevation: 4,
+                        color: cs.surfaceContainerLowest,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(3),
+                          side: BorderSide(
+                            color: _activeHint!.hasConflict
+                                ? cs.error
+                                : cs.primary,
+                            width: 1.4,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _activeHint!.hasConflict
+                                          ? '发现逻辑矛盾'
+                                          : _activeHint!.tier.label,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: _activeHint!.hasConflict
+                                            ? cs.error
+                                            : cs.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _activeHint!.hasConflict
+                                          ? _activeHint!.explanation
+                                          : (_hintShowTarget
+                                              ? _activeHint!.explanation
+                                              : '请观察高亮的第 ${_activeHint!.lineIndex + 1} ${_activeHint!.isRow ? "行" : "列"}（再点 💡 可看目标格）'),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: cs.onSurface,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => setState(_clearHint),
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_generating)
+                    Container(
+                      color: cs.surface.withValues(alpha: 0.72),
+                      alignment: Alignment.center,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: cs.outlineVariant),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: cs.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              _config.variant == NonogramVariant.deep
+                                  ? '正在构造深度唯一解数织…'
+                                  : '正在生成唯一解数织…',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
 
-          // Swiss Bottom Ergonomic Tool Dock
+          // Bottom Swiss Tool Dock
           Container(
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
@@ -538,7 +764,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
                         icon: Icons.square_rounded,
                         label: '涂黑',
                         onTap: () {
-                          HapticFeedback.selectionClick();
+                          HapticService.selection();
                           setState(() => _tool = NonogramTool.fill);
                         },
                       ),
@@ -548,9 +774,9 @@ class _NonogramScreenState extends State<NonogramScreen> {
                       child: _ToolButton(
                         selected: _tool == NonogramTool.cross,
                         icon: Icons.close_rounded,
-                        label: '打叉',
+                        label: '打叉 ×',
                         onTap: () {
-                          HapticFeedback.selectionClick();
+                          HapticService.selection();
                           setState(() => _tool = NonogramTool.cross);
                         },
                       ),
@@ -562,8 +788,11 @@ class _NonogramScreenState extends State<NonogramScreen> {
                       enabled: game?.canUndo ?? false,
                       onTap: () {
                         if (game != null && game.undo()) {
-                          HapticFeedback.selectionClick();
                           _usedUndo = true;
+                          _clearHint();
+                          _settleTimer?.cancel();
+                          _syncSettledIndicators();
+                          HapticService.selection();
                           _persistGame();
                           setState(() {});
                         }
@@ -576,7 +805,10 @@ class _NonogramScreenState extends State<NonogramScreen> {
                       enabled: game?.canRedo ?? false,
                       onTap: () {
                         if (game != null && game.redo()) {
-                          HapticFeedback.selectionClick();
+                          _clearHint();
+                          _settleTimer?.cancel();
+                          _syncSettledIndicators();
+                          HapticService.selection();
                           _persistGame();
                           setState(() {});
                         }
@@ -588,6 +820,85 @@ class _NonogramScreenState extends State<NonogramScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HintOptionTile extends StatelessWidget {
+  const _HintOptionTile({
+    required this.title,
+    required this.subtitle,
+    required this.cost,
+    required this.canAfford,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final int cost;
+  final bool canAfford;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style:
+                          TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: canAfford
+                      ? cs.primary.withValues(alpha: 0.14)
+                      : cs.surfaceContainer,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Text(
+                  '-$cost ◆',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: canAfford ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -612,14 +923,14 @@ class _ToolButton extends StatelessWidget {
     return Material(
       color: selected ? cs.primary : cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(3),
         side: BorderSide(
           color: selected ? cs.primary : cs.outlineVariant,
           width: selected ? 1.5 : 1,
         ),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(3),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 13),
@@ -669,11 +980,11 @@ class _DockIconButton extends StatelessWidget {
       child: Material(
         color: cs.surfaceContainerLow,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(3),
           side: BorderSide(color: cs.outlineVariant),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(3),
           onTap: enabled ? onTap : null,
           child: SizedBox(
             width: 48,
@@ -736,6 +1047,14 @@ class _NonogramPainter extends CustomPainter {
     required this.headerH,
     required this.clueStep,
     required this.boardColors,
+    required this.accentColor,
+    required this.errorColor,
+    required this.settledRowDone,
+    required this.settledColDone,
+    required this.conflictRows,
+    required this.conflictCols,
+    this.hint,
+    this.hintShowTarget = false,
   });
 
   final NonogramGameState game;
@@ -744,6 +1063,14 @@ class _NonogramPainter extends CustomPainter {
   final double headerH;
   final double clueStep;
   final BoardColors boardColors;
+  final Color accentColor;
+  final Color errorColor;
+  final List<bool> settledRowDone;
+  final List<bool> settledColDone;
+  final List<bool> conflictRows;
+  final List<bool> conflictCols;
+  final NonogramHint? hint;
+  final bool hintShowTarget;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -779,6 +1106,53 @@ class _NonogramPainter extends CustomPainter {
       }
     }
 
+    // Default live conflict header tint
+    final conflictBgPaint = Paint()..color = errorColor.withValues(alpha: 0.14);
+    for (var r = 0; r < p.rows; r++) {
+      if (r < conflictRows.length && conflictRows[r]) {
+        canvas.drawRect(
+          Rect.fromLTWH(0, headerH + r * cellSize, headerW, cellSize),
+          conflictBgPaint,
+        );
+      }
+    }
+    for (var c = 0; c < p.cols; c++) {
+      if (c < conflictCols.length && conflictCols[c]) {
+        canvas.drawRect(
+          Rect.fromLTWH(headerW + c * cellSize, 0, cellSize, headerH),
+          conflictBgPaint,
+        );
+      }
+    }
+
+    // Hint row/col highlight band
+    if (hint != null && hint!.lineIndex >= 0) {
+      final hPaint = Paint()
+        ..color = (hint!.hasConflict ? errorColor : accentColor)
+            .withValues(alpha: 0.14);
+      if (hint!.isRow && hint!.lineIndex < p.rows) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            0,
+            headerH + hint!.lineIndex * cellSize,
+            headerW + gridW,
+            cellSize,
+          ),
+          hPaint,
+        );
+      } else if (!hint!.isRow && hint!.lineIndex < p.cols) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            headerW + hint!.lineIndex * cellSize,
+            0,
+            cellSize,
+            headerH + gridH,
+          ),
+          hPaint,
+        );
+      }
+    }
+
     if (activeCell != null) {
       final (ar, ac) = activeCell;
       if (game.axisLock != AxisLock.vertical) {
@@ -795,10 +1169,14 @@ class _NonogramPainter extends CustomPainter {
       }
     }
 
+    // Row clues (dimmed only via settledRowDone; red when conflicted)
     for (var r = 0; r < p.rows; r++) {
       final clues = p.rowClues[r];
-      final done = game.isRowSatisfied(r);
-      final textColor = done ? boardColors.clueDoneText : boardColors.clueText;
+      final conflicted = r < conflictRows.length && conflictRows[r];
+      final done = r < settledRowDone.length && settledRowDone[r];
+      final textColor = conflicted
+          ? errorColor
+          : (done ? boardColors.clueDoneText : boardColors.clueText);
       final cy = headerH + (r + 0.5) * cellSize;
 
       for (var i = 0; i < clues.length; i++) {
@@ -808,10 +1186,14 @@ class _NonogramPainter extends CustomPainter {
       }
     }
 
+    // Column clues
     for (var c = 0; c < p.cols; c++) {
       final clues = p.colClues[c];
-      final done = game.isColSatisfied(c);
-      final textColor = done ? boardColors.clueDoneText : boardColors.clueText;
+      final conflicted = c < conflictCols.length && conflictCols[c];
+      final done = c < settledColDone.length && settledColDone[c];
+      final textColor = conflicted
+          ? errorColor
+          : (done ? boardColors.clueDoneText : boardColors.clueText);
       final cx = headerW + (c + 0.5) * cellSize;
 
       for (var i = 0; i < clues.length; i++) {
@@ -890,6 +1272,26 @@ class _NonogramPainter extends CustomPainter {
         Offset(x, isMajor ? 0 : headerH),
         Offset(x, headerH + gridH),
         isMajor ? majorPaint : minorPaint,
+      );
+    }
+
+    // Target cell highlight frame on full hint (drawn last so it's never clipped)
+    if (hint != null &&
+        !hint!.hasConflict &&
+        hintShowTarget &&
+        hint!.targetRow >= 0 &&
+        hint!.targetCol >= 0) {
+      final tx = headerW + hint!.targetCol * cellSize;
+      final ty = headerH + hint!.targetRow * cellSize;
+      final rect = Rect.fromLTWH(tx, ty, cellSize, cellSize).deflate(1.5);
+      final targetColor =
+          hint!.shouldFill ? accentColor : const Color(0xFF15803D);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = targetColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
       );
     }
   }

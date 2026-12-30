@@ -1,12 +1,67 @@
 import 'dart:isolate';
 import 'dart:math';
 
+enum NonogramVariant {
+  casual('轻松', '小盘轻推，单行重叠即可流畅推进'),
+  standard('标准', '多轮行列交错，纯单行逻辑无猜'),
+  deep('深度', '小盘高难残局，步步考验深层推理');
+
+  const NonogramVariant(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
+enum NonogramHintTier {
+  l1Line(1, 'L1 · 单行直推'),
+  l2Cross(2, 'L2 · 行列交叉'),
+  l3Lookahead(3, 'L3 · 假设反证');
+
+  const NonogramHintTier(this.level, this.label);
+
+  final int level;
+  final String label;
+}
+
+class NonogramHint {
+  const NonogramHint({
+    required this.tier,
+    required this.isRow,
+    required this.lineIndex,
+    required this.targetRow,
+    required this.targetCol,
+    required this.shouldFill,
+    required this.explanation,
+    this.hasConflict = false,
+  });
+
+  const NonogramHint.conflict({
+    this.isRow = true,
+    this.lineIndex = -1,
+    this.explanation = '当前盘面存在涂错或误标×导致无解，请先检查红色冲突行列。',
+  })  : tier = NonogramHintTier.l1Line,
+        targetRow = -1,
+        targetCol = -1,
+        shouldFill = false,
+        hasConflict = true;
+
+  final NonogramHintTier tier;
+  final bool isRow;
+  final int lineIndex;
+  final int targetRow;
+  final int targetCol;
+  final bool shouldFill;
+  final String explanation;
+  final bool hasConflict;
+}
+
 class NonogramConfig {
   const NonogramConfig({
     required this.id,
     required this.label,
     required this.rows,
     required this.cols,
+    this.variant = NonogramVariant.standard,
     this.isCustom = false,
   });
 
@@ -14,57 +69,156 @@ class NonogramConfig {
   final String label;
   final int rows;
   final int cols;
+  final NonogramVariant variant;
   final bool isCustom;
 
-  static const size5 = NonogramConfig(id: '5x5', label: '热身', rows: 5, cols: 5);
-  static const size8 = NonogramConfig(id: '8x8', label: '轻度', rows: 8, cols: 8);
-  static const size10 =
-      NonogramConfig(id: '10x10', label: '标准', rows: 10, cols: 10);
-  static const portrait15x10 =
-      NonogramConfig(id: '15x10', label: '竖屏', rows: 15, cols: 10);
-  static const size15 =
-      NonogramConfig(id: '15x15', label: '进阶', rows: 15, cols: 15);
-  static const size20 =
-      NonogramConfig(id: '20x20', label: '挑战', rows: 20, cols: 20);
+  // Casual presets (3 compact, breezy boards)
+  static const size5 = NonogramConfig(
+    id: '5x5',
+    label: '热身',
+    rows: 5,
+    cols: 5,
+    variant: NonogramVariant.casual,
+  );
+  static const size6 = NonogramConfig(
+    id: '6x6',
+    label: '轻巧',
+    rows: 6,
+    cols: 6,
+    variant: NonogramVariant.casual,
+  );
+  static const size7 = NonogramConfig(
+    id: '7x7',
+    label: '小品',
+    rows: 7,
+    cols: 7,
+    variant: NonogramVariant.casual,
+  );
 
-  static const presets = <NonogramConfig>[
-    size5,
+  // Standard presets (phone golden sizes, multi-round pure line logic)
+  static const size8 = NonogramConfig(
+    id: '8x8',
+    label: '经典',
+    rows: 8,
+    cols: 8,
+    variant: NonogramVariant.standard,
+  );
+  static const size10 = NonogramConfig(
+    id: '10x10',
+    label: '标准',
+    rows: 10,
+    cols: 10,
+    variant: NonogramVariant.standard,
+  );
+  static const portrait12x8 = NonogramConfig(
+    id: '12x8',
+    label: '竖屏',
+    rows: 12,
+    cols: 8,
+    variant: NonogramVariant.standard,
+  );
+  static const portrait12x10 = NonogramConfig(
+    id: '12x10',
+    label: '竖屏进阶',
+    rows: 12,
+    cols: 10,
+    variant: NonogramVariant.standard,
+  );
+
+  // Deep presets (small fragmented boards requiring deep logic / lookahead)
+  static const deep7x7 = NonogramConfig(
+    id: 'deep_7x7',
+    label: '7×7 深度',
+    rows: 7,
+    cols: 7,
+    variant: NonogramVariant.deep,
+  );
+  static const deep8x8 = NonogramConfig(
+    id: 'deep_8x8',
+    label: '8×8 深度',
+    rows: 8,
+    cols: 8,
+    variant: NonogramVariant.deep,
+  );
+  static const deep10x10 = NonogramConfig(
+    id: 'deep_10x10',
+    label: '10×10 深度',
+    rows: 10,
+    cols: 10,
+    variant: NonogramVariant.deep,
+  );
+
+  static const casualPresets = <NonogramConfig>[size5, size6, size7];
+  static const standardPresets = <NonogramConfig>[
     size8,
     size10,
-    portrait15x10,
-    size15,
-    size20,
+    portrait12x8,
+    portrait12x10,
+  ];
+  static const deepPresets = <NonogramConfig>[deep7x7, deep8x8, deep10x10];
+
+  static List<NonogramConfig> presetsFor(NonogramVariant v) => switch (v) {
+        NonogramVariant.casual => casualPresets,
+        NonogramVariant.standard => standardPresets,
+        NonogramVariant.deep => deepPresets,
+      };
+
+  static const allPresets = <NonogramConfig>[
+    ...casualPresets,
+    ...standardPresets,
+    ...deepPresets,
   ];
 
-  factory NonogramConfig.custom({required int rows, required int cols}) {
-    final r = rows.clamp(5, 20);
-    final c = cols.clamp(5, 20);
+  static List<NonogramConfig> get presets => allPresets;
+
+  factory NonogramConfig.custom({
+    required int rows,
+    required int cols,
+    NonogramVariant variant = NonogramVariant.standard,
+  }) {
+    final r = rows.clamp(5, 15);
+    final c = cols.clamp(5, 15);
+    final prefix = switch (variant) {
+      NonogramVariant.casual => '轻松自定义',
+      NonogramVariant.standard => '自定义',
+      NonogramVariant.deep => '深度自定义',
+    };
     return NonogramConfig(
-      id: 'custom_${r}x$c',
-      label: '自定义',
+      id: 'custom_${variant.name}_${r}x$c',
+      label: prefix,
       rows: r,
       cols: c,
+      variant: variant,
       isCustom: true,
     );
   }
 
   String get recordKey => 'nonogram_$id';
   String get sizeText => '$rows×$cols';
+  String get displayBadge =>
+      label.contains(sizeText) ? label : '$label · $sizeText';
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'label': label,
         'rows': rows,
         'cols': cols,
+        'variant': variant.name,
         'isCustom': isCustom,
       };
 
   factory NonogramConfig.fromJson(Map<String, dynamic> json) {
+    final vName = (json['variant'] as String?) ?? 'standard';
+    final variant = NonogramVariant.values.firstWhere(
+      (v) => v.name == vName,
+      orElse: () => NonogramVariant.standard,
+    );
     return NonogramConfig(
       id: json['id'] as String,
       label: json['label'] as String,
       rows: json['rows'] as int,
       cols: json['cols'] as int,
+      variant: variant,
       isCustom: (json['isCustom'] as bool?) ?? false,
     );
   }
@@ -74,10 +228,11 @@ class NonogramConfig {
       other is NonogramConfig &&
       id == other.id &&
       rows == other.rows &&
-      cols == other.cols;
+      cols == other.cols &&
+      variant == other.variant;
 
   @override
-  int get hashCode => Object.hash(id, rows, cols);
+  int get hashCode => Object.hash(id, rows, cols, variant);
 }
 
 enum NonogramCell {
@@ -113,6 +268,8 @@ class NonogramPuzzle {
     required this.colClues,
     required this.solution,
     this.isLineSolvable = true,
+    this.maxLogicTier = 1,
+    this.solveRounds = 1,
   });
 
   final int rows;
@@ -121,6 +278,8 @@ class NonogramPuzzle {
   final List<List<int>> colClues;
   final List<bool> solution;
   final bool isLineSolvable;
+  final int maxLogicTier;
+  final int solveRounds;
 
   int get maxRowClueCount {
     var m = 1;
@@ -145,6 +304,8 @@ class NonogramPuzzle {
         'colClues': colClues,
         'solution': [for (final s in solution) s ? 1 : 0],
         'isLineSolvable': isLineSolvable,
+        'maxLogicTier': maxLogicTier,
+        'solveRounds': solveRounds,
       };
 
   factory NonogramPuzzle.fromJson(Map<String, dynamic> json) {
@@ -161,6 +322,8 @@ class NonogramPuzzle {
       ],
       solution: [for (final s in (json['solution'] as List)) s == 1],
       isLineSolvable: (json['isLineSolvable'] as bool?) ?? true,
+      maxLogicTier: (json['maxLogicTier'] as int?) ?? 1,
+      solveRounds: (json['solveRounds'] as int?) ?? 1,
     );
   }
 }
@@ -196,7 +359,13 @@ class NonogramGameState {
   (int, int)? get activeCell => _strokeLast ?? _strokeStart;
   AxisLock get axisLock => _axisLock;
 
-  /// Current stroke span length (e.g. 1 on tap, 5 when dragging across 5 cells).
+  bool get hasAnyMarks {
+    for (final c in cells) {
+      if (c != NonogramCell.blank) return true;
+    }
+    return false;
+  }
+
   int get activeStrokeLength {
     if (_strokeStart == null || _strokeLast == null) return 0;
     return (_strokeLast!.$1 - _strokeStart!.$1).abs() +
@@ -292,13 +461,13 @@ class NonogramGameState {
   }
 
   /// Commits the current stroke as a single atomic Undo entry.
-  /// When [autoCrossCompletedLines] is true and the stroke filled cells,
-  /// any newly satisfied row or column automatically fills remaining blanks with X.
-  void endStroke({bool autoCrossCompletedLines = false}) {
-    if (_strokeStart == null) return;
+  /// Returns the stroke action that was committed (or [StrokeAction.none]).
+  StrokeAction endStroke({bool autoCrossCompletedLines = false}) {
+    if (_strokeStart == null) return StrokeAction.none;
+    final committedAction = _strokeMutated ? _activeAction : StrokeAction.none;
     if (_strokeMutated && _strokeSnapshot != null) {
       if (autoCrossCompletedLines && _activeAction == StrokeAction.fill) {
-        _autoCrossSatisfiedLines();
+        applyAutoCrossCompletedLines();
       }
       _undoStack.add(_strokeSnapshot!);
       if (_undoStack.length > 200) _undoStack.removeAt(0);
@@ -306,15 +475,21 @@ class NonogramGameState {
       _checkWin();
     }
     _clearStrokeState();
+    return committedAction;
   }
 
-  void _autoCrossSatisfiedLines() {
+  /// Fills remaining blanks with X on any satisfied row or column.
+  /// Intended to be invoked after a short settle delay so long-press reverse
+  /// and rapid consecutive taps are never disrupted.
+  bool applyAutoCrossCompletedLines() {
+    var changed = false;
     for (var r = 0; r < puzzle.rows; r++) {
       if (isRowSatisfied(r)) {
         for (var c = 0; c < puzzle.cols; c++) {
           final idx = indexOf(r, c);
           if (cells[idx] == NonogramCell.blank) {
             cells[idx] = NonogramCell.cross;
+            changed = true;
           }
         }
       }
@@ -325,10 +500,12 @@ class NonogramGameState {
           final idx = indexOf(r, c);
           if (cells[idx] == NonogramCell.blank) {
             cells[idx] = NonogramCell.cross;
+            changed = true;
           }
         }
       }
     }
+    return changed;
   }
 
   bool cancelStroke() {
@@ -415,6 +592,33 @@ class NonogramGameState {
     return _listEquals(runs, puzzle.colClues[c]);
   }
 
+  /// Exact O(L*K) feasibility check: returns true if current filled/crossed
+  /// marks in row [r] make its clue impossible to satisfy.
+  bool isRowConflicted(int r) {
+    final line = List<int>.generate(puzzle.cols, (c) {
+      return switch (cells[indexOf(r, c)]) {
+        NonogramCell.filled => 1,
+        NonogramCell.cross => 0,
+        NonogramCell.blank => -1,
+      };
+    });
+    final clues = _normalizeClues(puzzle.rowClues[r]);
+    return !_isLineFeasible(line, clues);
+  }
+
+  /// Exact O(L*K) feasibility check for column [c].
+  bool isColConflicted(int c) {
+    final line = List<int>.generate(puzzle.rows, (r) {
+      return switch (cells[indexOf(r, c)]) {
+        NonogramCell.filled => 1,
+        NonogramCell.cross => 0,
+        NonogramCell.blank => -1,
+      };
+    });
+    final clues = _normalizeClues(puzzle.colClues[c]);
+    return !_isLineFeasible(line, clues);
+  }
+
   void _checkWin() {
     for (var r = 0; r < puzzle.rows; r++) {
       if (!isRowSatisfied(r)) return;
@@ -426,6 +630,192 @@ class NonogramGameState {
   }
 }
 
+/// Finds the lowest-tier logical deduction available from the player's current
+/// board state (L1/L2 line DP, then L3 1-step lookahead). Returns a free
+/// conflict hint if the player's marks lead to a contradiction.
+NonogramHint? findNonogramHint(NonogramGameState game) {
+  if (game.isWon) return null;
+  final p = game.puzzle;
+
+  // 1. Direct single-line conflicts first (free!)
+  for (var r = 0; r < p.rows; r++) {
+    if (game.isRowConflicted(r)) {
+      return NonogramHint.conflict(
+        isRow: true,
+        lineIndex: r,
+        explanation: '第 ${r + 1} 行与数字提示矛盾，请先修正该行的涂黑或 × 标记。',
+      );
+    }
+  }
+  for (var c = 0; c < p.cols; c++) {
+    if (game.isColConflicted(c)) {
+      return NonogramHint.conflict(
+        isRow: false,
+        lineIndex: c,
+        explanation: '第 ${c + 1} 列与数字提示矛盾，请先修正该列的涂黑或 × 标记。',
+      );
+    }
+  }
+
+  // Convert current player state
+  final state = List<int>.generate(p.rows * p.cols, (i) {
+    return switch (game.cells[i]) {
+      NonogramCell.filled => 1,
+      NonogramCell.cross => 0,
+      NonogramCell.blank => -1,
+    };
+  });
+
+  // 2. Check if full propagation hits a hidden cross-line conflict (free!)
+  final testState = List<int>.from(state);
+  final propRes = _propagateLines(
+    rows: p.rows,
+    cols: p.cols,
+    rowClues: p.rowClues,
+    colClues: p.colClues,
+    state: testState,
+  );
+  if (propRes < 0) {
+    return const NonogramHint.conflict();
+  }
+
+  // 3. Find a single-line deduction (prefer rows/cols with fewer blanks for clarity)
+  NonogramHint? bestLineHint;
+  var bestScore = 999999;
+
+  for (var r = 0; r < p.rows; r++) {
+    final buf = List<int>.generate(p.cols, (c) => state[r * p.cols + c]);
+    final orig = List<int>.from(buf);
+    final clues = _normalizeClues(p.rowClues[r]);
+    if (!_deduceLine(buf, clues)) {
+      return NonogramHint.conflict(
+        isRow: true,
+        lineIndex: r,
+        explanation: '第 ${r + 1} 行与数字提示矛盾，请先检查。',
+      );
+    }
+    var knownCount = 0;
+    for (final v in orig) {
+      if (v != -1) knownCount++;
+    }
+    for (var c = 0; c < p.cols; c++) {
+      if (orig[c] == -1 && buf[c] != -1) {
+        final shouldFill = buf[c] == 1;
+        final score = (shouldFill ? 0 : 100) + (p.cols - knownCount);
+        if (score < bestScore) {
+          bestScore = score;
+          final tier = knownCount == 0
+              ? NonogramHintTier.l1Line
+              : NonogramHintTier.l2Cross;
+          bestLineHint = NonogramHint(
+            tier: tier,
+            isRow: true,
+            lineIndex: r,
+            targetRow: r,
+            targetCol: c,
+            shouldFill: shouldFill,
+            explanation:
+                '观察第 ${r + 1} 行提示，第 ${c + 1} 列必定${shouldFill ? "涂黑" : "留空(×)"}。',
+          );
+        }
+      }
+    }
+  }
+
+  for (var c = 0; c < p.cols; c++) {
+    final buf = List<int>.generate(p.rows, (r) => state[r * p.cols + c]);
+    final orig = List<int>.from(buf);
+    final clues = _normalizeClues(p.colClues[c]);
+    if (!_deduceLine(buf, clues)) {
+      return NonogramHint.conflict(
+        isRow: false,
+        lineIndex: c,
+        explanation: '第 ${c + 1} 列与数字提示矛盾，请先检查。',
+      );
+    }
+    var knownCount = 0;
+    for (final v in orig) {
+      if (v != -1) knownCount++;
+    }
+    for (var r = 0; r < p.rows; r++) {
+      if (orig[r] == -1 && buf[r] != -1) {
+        final shouldFill = buf[r] == 1;
+        final score = (shouldFill ? 0 : 100) + (p.rows - knownCount);
+        if (score < bestScore) {
+          bestScore = score;
+          final tier = knownCount == 0
+              ? NonogramHintTier.l1Line
+              : NonogramHintTier.l2Cross;
+          bestLineHint = NonogramHint(
+            tier: tier,
+            isRow: false,
+            lineIndex: c,
+            targetRow: r,
+            targetCol: c,
+            shouldFill: shouldFill,
+            explanation:
+                '观察第 ${c + 1} 列提示，第 ${r + 1} 行必定${shouldFill ? "涂黑" : "留空(×)"}。',
+          );
+        }
+      }
+    }
+  }
+
+  if (bestLineHint != null) return bestLineHint;
+
+  // 4. L3 1-step lookahead contradiction probing
+  for (var r = 0; r < p.rows; r++) {
+    for (var c = 0; c < p.cols; c++) {
+      final idx = r * p.cols + c;
+      if (state[idx] != -1) continue;
+
+      final tryFill = List<int>.from(state)..[idx] = 1;
+      if (_propagateLines(
+            rows: p.rows,
+            cols: p.cols,
+            rowClues: p.rowClues,
+            colClues: p.colClues,
+            state: tryFill,
+          ) <
+          0) {
+        return NonogramHint(
+          tier: NonogramHintTier.l3Lookahead,
+          isRow: true,
+          lineIndex: r,
+          targetRow: r,
+          targetCol: c,
+          shouldFill: false,
+          explanation:
+              '假设第 ${r + 1} 行第 ${c + 1} 列涂黑会推出行列矛盾，因此该格必留空(×)。',
+        );
+      }
+
+      final tryEmpty = List<int>.from(state)..[idx] = 0;
+      if (_propagateLines(
+            rows: p.rows,
+            cols: p.cols,
+            rowClues: p.rowClues,
+            colClues: p.colClues,
+            state: tryEmpty,
+          ) <
+          0) {
+        return NonogramHint(
+          tier: NonogramHintTier.l3Lookahead,
+          isRow: true,
+          lineIndex: r,
+          targetRow: r,
+          targetCol: c,
+          shouldFill: true,
+          explanation:
+              '假设第 ${r + 1} 行第 ${c + 1} 列留空会推出行列矛盾，因此该格必涂黑。',
+        );
+      }
+    }
+  }
+
+  return null;
+}
+
 Future<NonogramPuzzle> generateNonogramAsync(
   NonogramConfig config, {
   int? seed,
@@ -435,28 +825,56 @@ Future<NonogramPuzzle> generateNonogramAsync(
   );
 }
 
+class _SolveReport {
+  const _SolveReport({
+    required this.solved,
+    required this.total,
+    required this.rounds,
+    required this.round1Solved,
+    required this.maxLogicTier,
+  });
+
+  final int solved;
+  final int total;
+  final int rounds;
+  final int round1Solved;
+  final int maxLogicTier;
+
+  bool get isComplete => solved == total;
+  double get round1Ratio => total == 0 ? 0 : round1Solved / total;
+}
+
 NonogramPuzzle generateNonogramSync(
   NonogramConfig config, {
   int? seed,
 }) {
   final rows = config.rows;
   final cols = config.cols;
+  final total = rows * cols;
   final rng = Random(seed ?? DateTime.now().microsecondsSinceEpoch);
 
-  NonogramPuzzle? bestFallback;
-  var bestSolvedCount = -1;
+  NonogramPuzzle? bestCandidate;
+  var bestScore = -1e9;
 
-  final maxAttempts = max(rows, cols) >= 20 ? 180 : 120;
+  final maxAttempts = switch (config.variant) {
+    NonogramVariant.casual => 60,
+    NonogramVariant.standard => 110,
+    NonogramVariant.deep => 180,
+  };
 
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
-    final density = max(rows, cols) >= 15
-        ? 0.58 + rng.nextDouble() * 0.12
-        : 0.52 + rng.nextDouble() * 0.14;
+    final density = switch (config.variant) {
+      NonogramVariant.casual => 0.56 + rng.nextDouble() * 0.14,
+      NonogramVariant.standard => 0.46 + rng.nextDouble() * 0.14,
+      NonogramVariant.deep => 0.38 + rng.nextDouble() * 0.14,
+    };
+
     final grid = List<bool>.generate(
-      rows * cols,
+      total,
       (_) => rng.nextDouble() < density,
     );
 
+    // Ensure no completely empty row or column
     for (var r = 0; r < rows; r++) {
       var hasFill = false;
       for (var c = 0; c < cols; c++) {
@@ -465,9 +883,7 @@ NonogramPuzzle generateNonogramSync(
           break;
         }
       }
-      if (!hasFill) {
-        grid[r * cols + rng.nextInt(cols)] = true;
-      }
+      if (!hasFill) grid[r * cols + rng.nextInt(cols)] = true;
     }
     for (var c = 0; c < cols; c++) {
       var hasFill = false;
@@ -477,9 +893,7 @@ NonogramPuzzle generateNonogramSync(
           break;
         }
       }
-      if (!hasFill) {
-        grid[rng.nextInt(rows) * cols + c] = true;
-      }
+      if (!hasFill) grid[rng.nextInt(rows) * cols + c] = true;
     }
 
     final rowClues = <List<int>>[
@@ -491,14 +905,77 @@ NonogramPuzzle generateNonogramSync(
         _extractRuns(rows, (r) => grid[r * cols + c]),
     ];
 
-    final solvedCount = _solveNonogramByLinePropagation(
+    final report = _evaluatePuzzle(
       rows: rows,
       cols: cols,
       rowClues: rowClues,
       colClues: colClues,
+      allowLookahead: config.variant == NonogramVariant.deep,
     );
 
-    if (solvedCount == rows * cols) {
+    if (!report.isComplete) continue;
+
+    final puzzle = NonogramPuzzle(
+      rows: rows,
+      cols: cols,
+      rowClues: rowClues,
+      colClues: colClues,
+      solution: grid,
+      isLineSolvable: report.maxLogicTier <= 2,
+      maxLogicTier: report.maxLogicTier,
+      solveRounds: report.rounds,
+    );
+
+    // Score candidate against variant target profile
+    final double score;
+    switch (config.variant) {
+      case NonogramVariant.casual:
+        // Prefer friendly opening overlap and 1-3 rounds
+        score = report.round1Ratio * 60 - (report.rounds - 2).abs() * 8;
+        if (report.round1Ratio >= 0.28 && report.rounds <= 4) {
+          return puzzle;
+        }
+      case NonogramVariant.standard:
+        // Prefer multi-round pure line propagation with lower initial handout
+        score = report.rounds * 12 - report.round1Ratio * 40;
+        if (report.rounds >= 3 && report.round1Ratio <= 0.45) {
+          return puzzle;
+        }
+      case NonogramVariant.deep:
+        // Strongly prefer L3 lookahead boards; otherwise deepest multi-round L2
+        if (report.maxLogicTier >= 3) {
+          return puzzle;
+        }
+        score = report.rounds * 16 - report.round1Ratio * 60;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestCandidate = puzzle;
+    }
+  }
+
+  if (bestCandidate != null) return bestCandidate;
+
+  // Guaranteed fallback: slightly higher density line-solvable board
+  for (var attempt = 0; attempt < 80; attempt++) {
+    final grid = List<bool>.generate(total, (_) => rng.nextDouble() < 0.62);
+    final rowClues = <List<int>>[
+      for (var r = 0; r < rows; r++)
+        _extractRuns(cols, (c) => grid[r * cols + c]),
+    ];
+    final colClues = <List<int>>[
+      for (var c = 0; c < cols; c++)
+        _extractRuns(rows, (r) => grid[r * cols + c]),
+    ];
+    final report = _evaluatePuzzle(
+      rows: rows,
+      cols: cols,
+      rowClues: rowClues,
+      colClues: colClues,
+      allowLookahead: false,
+    );
+    if (report.isComplete) {
       return NonogramPuzzle(
         rows: rows,
         cols: cols,
@@ -506,24 +983,254 @@ NonogramPuzzle generateNonogramSync(
         colClues: colClues,
         solution: grid,
         isLineSolvable: true,
-      );
-    }
-
-    if (solvedCount > bestSolvedCount) {
-      bestSolvedCount = solvedCount;
-      bestFallback = NonogramPuzzle(
-        rows: rows,
-        cols: cols,
-        rowClues: rowClues,
-        colClues: colClues,
-        solution: grid,
-        isLineSolvable: false,
+        maxLogicTier: report.maxLogicTier,
+        solveRounds: report.rounds,
       );
     }
   }
 
-  return bestFallback!;
+  // Deterministic trivial fallback (should virtually never trigger)
+  final grid = List<bool>.generate(total, (i) => (i ~/ cols + i % cols).isEven);
+  return NonogramPuzzle(
+    rows: rows,
+    cols: cols,
+    rowClues: [
+      for (var r = 0; r < rows; r++)
+        _extractRuns(cols, (c) => grid[r * cols + c]),
+    ],
+    colClues: [
+      for (var c = 0; c < cols; c++)
+        _extractRuns(rows, (r) => grid[r * cols + c]),
+    ],
+    solution: grid,
+    isLineSolvable: true,
+    maxLogicTier: 1,
+    solveRounds: 1,
+  );
 }
+
+_SolveReport _evaluatePuzzle({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+  required bool allowLookahead,
+}) {
+  final total = rows * cols;
+  final state = List<int>.filled(total, -1);
+  final rowDirty = List<bool>.filled(rows, true);
+  final colDirty = List<bool>.filled(cols, true);
+  final rowBuf = List<int>.filled(cols, -1);
+  final colBuf = List<int>.filled(rows, -1);
+
+  var solved = 0;
+  var rounds = 0;
+  var round1Solved = 0;
+
+  bool runLinePass() {
+    var progressed = false;
+    for (var r = 0; r < rows; r++) {
+      if (!rowDirty[r]) continue;
+      rowDirty[r] = false;
+      for (var c = 0; c < cols; c++) {
+        rowBuf[c] = state[r * cols + c];
+      }
+      final clues = _normalizeClues(rowClues[r]);
+      if (!_deduceLine(rowBuf, clues)) {
+        solved = -1;
+        return false;
+      }
+      for (var c = 0; c < cols; c++) {
+        if (rowBuf[c] != state[r * cols + c]) {
+          state[r * cols + c] = rowBuf[c];
+          colDirty[c] = true;
+          solved++;
+          progressed = true;
+        }
+      }
+    }
+    for (var c = 0; c < cols; c++) {
+      if (!colDirty[c]) continue;
+      colDirty[c] = false;
+      for (var r = 0; r < rows; r++) {
+        colBuf[r] = state[r * cols + c];
+      }
+      final clues = _normalizeClues(colClues[c]);
+      if (!_deduceLine(colBuf, clues)) {
+        solved = -1;
+        return false;
+      }
+      for (var r = 0; r < rows; r++) {
+        if (colBuf[r] != state[r * cols + c]) {
+          state[r * cols + c] = colBuf[r];
+          rowDirty[r] = true;
+          solved++;
+          progressed = true;
+        }
+      }
+    }
+    return progressed;
+  }
+
+  while (solved >= 0 && solved < total) {
+    final before = solved;
+    if (!runLinePass()) break;
+    rounds++;
+    if (rounds == 1) round1Solved = solved - before;
+  }
+
+  if (solved < 0) {
+    return _SolveReport(
+      solved: 0,
+      total: total,
+      rounds: rounds,
+      round1Solved: 0,
+      maxLogicTier: 1,
+    );
+  }
+
+  if (solved == total) {
+    return _SolveReport(
+      solved: solved,
+      total: total,
+      rounds: rounds,
+      round1Solved: round1Solved,
+      maxLogicTier: rounds <= 2 ? 1 : 2,
+    );
+  }
+
+  if (!allowLookahead) {
+    return _SolveReport(
+      solved: solved,
+      total: total,
+      rounds: rounds,
+      round1Solved: round1Solved,
+      maxLogicTier: 2,
+    );
+  }
+
+  // L3: 1-step contradiction probing (guarantees unique solution without guessing!)
+  var usedLookahead = false;
+  var lookaheadProgress = true;
+  while (lookaheadProgress && solved < total) {
+    lookaheadProgress = false;
+    for (var idx = 0; idx < total; idx++) {
+      if (state[idx] != -1) continue;
+
+      final try1 = List<int>.from(state)..[idx] = 1;
+      final res1 = _propagateLines(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: try1,
+      );
+      if (res1 < 0) {
+        state[idx] = 0;
+        solved++;
+        usedLookahead = true;
+        rowDirty[idx ~/ cols] = true;
+        colDirty[idx % cols] = true;
+        while (solved >= 0 && solved < total && runLinePass()) {
+          rounds++;
+        }
+        lookaheadProgress = true;
+        break;
+      }
+
+      final try0 = List<int>.from(state)..[idx] = 0;
+      final res0 = _propagateLines(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: try0,
+      );
+      if (res0 < 0) {
+        state[idx] = 1;
+        solved++;
+        usedLookahead = true;
+        rowDirty[idx ~/ cols] = true;
+        colDirty[idx % cols] = true;
+        while (solved >= 0 && solved < total && runLinePass()) {
+          rounds++;
+        }
+        lookaheadProgress = true;
+        break;
+      }
+    }
+  }
+
+  return _SolveReport(
+    solved: solved < 0 ? 0 : solved,
+    total: total,
+    rounds: rounds,
+    round1Solved: round1Solved,
+    maxLogicTier: usedLookahead ? 3 : 2,
+  );
+}
+
+int _propagateLines({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+  required List<int> state,
+}) {
+  final rowDirty = List<bool>.filled(rows, true);
+  final colDirty = List<bool>.filled(cols, true);
+  final rowBuf = List<int>.filled(cols, -1);
+  final colBuf = List<int>.filled(rows, -1);
+
+  var solved = 0;
+  for (final v in state) {
+    if (v != -1) solved++;
+  }
+
+  var progressed = true;
+  while (progressed && solved < rows * cols) {
+    progressed = false;
+
+    for (var r = 0; r < rows; r++) {
+      if (!rowDirty[r]) continue;
+      rowDirty[r] = false;
+      for (var c = 0; c < cols; c++) {
+        rowBuf[c] = state[r * cols + c];
+      }
+      if (!_deduceLine(rowBuf, _normalizeClues(rowClues[r]))) return -1;
+      for (var c = 0; c < cols; c++) {
+        if (rowBuf[c] != state[r * cols + c]) {
+          state[r * cols + c] = rowBuf[c];
+          colDirty[c] = true;
+          solved++;
+          progressed = true;
+        }
+      }
+    }
+
+    for (var c = 0; c < cols; c++) {
+      if (!colDirty[c]) continue;
+      colDirty[c] = false;
+      for (var r = 0; r < rows; r++) {
+        colBuf[r] = state[r * cols + c];
+      }
+      if (!_deduceLine(colBuf, _normalizeClues(colClues[c]))) return -1;
+      for (var r = 0; r < rows; r++) {
+        if (colBuf[r] != state[r * cols + c]) {
+          state[r * cols + c] = colBuf[r];
+          rowDirty[r] = true;
+          solved++;
+          progressed = true;
+        }
+      }
+    }
+  }
+
+  return solved;
+}
+
+List<int> _normalizeClues(List<int> raw) =>
+    raw.length == 1 && raw[0] == 0 ? const <int>[] : raw;
 
 List<int> _extractRuns(int length, bool Function(int) isFilled) {
   final runs = <int>[];
@@ -549,66 +1256,46 @@ bool _listEquals(List<int> a, List<int> b) {
   return true;
 }
 
-int _solveNonogramByLinePropagation({
-  required int rows,
-  required int cols,
-  required List<List<int>> rowClues,
-  required List<List<int>> colClues,
-}) {
-  final state = List<int>.filled(rows * cols, -1);
-  final rowDirty = List<bool>.filled(rows, true);
-  final colDirty = List<bool>.filled(cols, true);
-  var solved = 0;
+bool _isLineFeasible(List<int> line, List<int> clues) {
+  final n = line.length;
+  final k = clues.length;
 
-  final rowBuf = List<int>.filled(cols, -1);
-  final colBuf = List<int>.filled(rows, -1);
+  final zeroPrefix = List<int>.filled(n + 1, 0);
+  for (var i = 0; i < n; i++) {
+    zeroPrefix[i + 1] = zeroPrefix[i] + (line[i] == 0 ? 1 : 0);
+  }
 
-  var progressed = true;
-  while (progressed && solved < rows * cols) {
-    progressed = false;
+  bool canPlaceBlock(int start, int len) {
+    final end = start + len;
+    if (end > n) return false;
+    if (zeroPrefix[end] - zeroPrefix[start] > 0) return false;
+    if (end < n && line[end] == 1) return false;
+    return true;
+  }
 
-    for (var r = 0; r < rows; r++) {
-      if (!rowDirty[r]) continue;
-      rowDirty[r] = false;
-      for (var c = 0; c < cols; c++) {
-        rowBuf[c] = state[r * cols + c];
+  final pref = List<List<bool>>.generate(
+    n + 2,
+    (_) => List<bool>.filled(k + 1, false),
+  );
+  pref[0][0] = true;
+
+  for (var i = 0; i < n; i++) {
+    for (var j = 0; j <= k; j++) {
+      if (!pref[i][j]) continue;
+      if (line[i] != 1) {
+        pref[i + 1][j] = true;
       }
-      final clues = rowClues[r].length == 1 && rowClues[r][0] == 0
-          ? const <int>[]
-          : rowClues[r];
-      if (!_deduceLine(rowBuf, clues)) return -1;
-      for (var c = 0; c < cols; c++) {
-        if (rowBuf[c] != state[r * cols + c]) {
-          state[r * cols + c] = rowBuf[c];
-          colDirty[c] = true;
-          solved++;
-          progressed = true;
-        }
-      }
-    }
-
-    for (var c = 0; c < cols; c++) {
-      if (!colDirty[c]) continue;
-      colDirty[c] = false;
-      for (var r = 0; r < rows; r++) {
-        colBuf[r] = state[r * cols + c];
-      }
-      final clues = colClues[c].length == 1 && colClues[c][0] == 0
-          ? const <int>[]
-          : colClues[c];
-      if (!_deduceLine(colBuf, clues)) return -1;
-      for (var r = 0; r < rows; r++) {
-        if (colBuf[r] != state[r * cols + c]) {
-          state[r * cols + c] = colBuf[r];
-          rowDirty[r] = true;
-          solved++;
-          progressed = true;
+      if (j < k) {
+        final len = clues[j];
+        if (canPlaceBlock(i, len)) {
+          final nextPos = i + len == n ? n : i + len + 1;
+          pref[nextPos][j + 1] = true;
         }
       }
     }
   }
 
-  return solved;
+  return pref[n][k];
 }
 
 bool _deduceLine(List<int> line, List<int> clues) {

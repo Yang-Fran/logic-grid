@@ -15,16 +15,12 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late bool _haptics;
-  late String _minesMode;
-  late bool _nonoAutoCross;
   late String _breakoutPowerStyle;
 
   @override
   void initState() {
     super.initState();
     _haptics = StorageService.instance.loadHapticsEnabled();
-    _minesMode = StorageService.instance.loadMinesInputMode();
-    _nonoAutoCross = StorageService.instance.loadNonogramAutoCross();
     _breakoutPowerStyle = StorageService.instance.loadBreakoutPowerStyle();
   }
 
@@ -194,31 +190,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         setState(() => _haptics = v);
                         StorageService.instance.saveHapticsEnabled(v);
                         if (v) HapticService.selection();
-                      },
-                    ),
-                    Divider(height: 1, color: cs.outlineVariant),
-                    _SwitchRow(
-                      title: '扫雷默认反转模式',
-                      subtitle: _minesMode == 'tapFlag'
-                          ? '当前：点按标旗 · 长按开格'
-                          : '当前：点按开格 · 长按标旗',
-                      value: _minesMode == 'tapFlag',
-                      onChanged: (v) {
-                        HapticService.selection();
-                        final next = v ? 'tapFlag' : 'tapReveal';
-                        setState(() => _minesMode = next);
-                        StorageService.instance.saveMinesInputMode(next);
-                      },
-                    ),
-                    Divider(height: 1, color: cs.outlineVariant),
-                    _SwitchRow(
-                      title: '数织完成行/列自动补×',
-                      subtitle: '满足提示数字后自动标记其余空格',
-                      value: _nonoAutoCross,
-                      onChanged: (v) {
-                        HapticService.selection();
-                        setState(() => _nonoAutoCross = v);
-                        StorageService.instance.saveNonogramAutoCross(v);
                       },
                     ),
                     Divider(height: 1, color: cs.outlineVariant),

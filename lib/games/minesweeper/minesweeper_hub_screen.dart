@@ -288,6 +288,48 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
               ],
             ),
           ),
+
+          const SizedBox(height: 18),
+          Text(
+            '局内偏好',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              border: Border.all(color: cs.outlineVariant),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+              title: Text(
+                '默认反转操作模式',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                StorageService.instance.loadMinesInputMode() == 'tapFlag'
+                    ? '当前：点按标旗 · 长按开格'
+                    : '当前：点按开格 · 长按标旗',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              value: StorageService.instance.loadMinesInputMode() == 'tapFlag',
+              onChanged: (v) {
+                HapticService.selection();
+                StorageService.instance
+                    .saveMinesInputMode(v ? 'tapFlag' : 'tapReveal');
+                setState(() {});
+              },
+            ),
+          ),
         ],
       ),
     );

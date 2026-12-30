@@ -82,8 +82,15 @@ void main() {
     });
 
     test('Nonogram + Slitherlink + Untangle engines work cleanly', () {
-      final nono = generateNonogramSync(NonogramConfig.size5, seed: 11);
-      expect(nono.isLineSolvable, isTrue);
+      final nonoCasual = generateNonogramSync(NonogramConfig.size5, seed: 11);
+      expect(nonoCasual.isLineSolvable, isTrue);
+
+      final nonoDeep = generateNonogramSync(NonogramConfig.deep7x7, seed: 19);
+      expect(nonoDeep.rows, 7);
+      final nonoState = NonogramGameState(nonoDeep);
+      final nonoHint = findNonogramHint(nonoState);
+      expect(nonoHint, isNotNull);
+      expect(nonoHint!.hasConflict, isFalse);
 
       final slither = generateSlitherlinkSync(SlitherlinkConfig.size5, seed: 7);
       expect(slither.clues.length, 25);
