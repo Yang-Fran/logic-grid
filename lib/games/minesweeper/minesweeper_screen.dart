@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../services/currency_service.dart';
+import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/game_modals.dart';
@@ -41,6 +41,10 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   (int, int)? _pressedCell;
   bool _longPressFired = false;
 
+  // Active logic hint overlay
+  MinesweeperHint? _activeHint;
+  bool _hintShowTarget = false;
+
   @override
   void initState() {
     super.initState();
@@ -56,8 +60,8 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     } else {
       _config = widget.initialConfig ?? MinesweeperConfig.beginner;
       _board = MinesweeperBoard.empty(_config);
-      if (_config.variant == MinesweeperVariant.brainburner) {
-        _generateBrainburnerStart();
+      if (_config.variant != MinesweeperVariant.classic) {
+        _generatePreRevealedStart();
       }
     }
   }
@@ -101,6 +105,13 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     super.dispose();
   }
 
+  void _clearHint() {
+    if (_activeHint != null) {
+      _activeHint = null;
+      _hintShowTarget = false;
+    }
+  }
+
   void _startNewGame([MinesweeperConfig? config]) {
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
@@ -111,9 +122,10 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
       _elapsedSeconds = 0;
       _pressedCell = null;
       _longPressFired = false;
+      _clearHint();
     });
-    if (_config.variant == MinesweeperVariant.brainburner) {
-      _generateBrainburnerStart();
+    if (_config.variant != MinesweeperVariant.classic) {
+      _generatePreRevealedStart();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _viewportController.fitToViewport();
@@ -121,11 +133,11 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     }
   }
 
-  Future<void> _generateBrainburnerStart() async {
+  Future<void> _generatePreRevealedStart() async {
     final targetConfig = _config;
     setState(() => _board.status = MinesweeperStatus.generating);
 
-    final generated = await generateBrainburnerBoardAsync(config: targetConfig);
+    final generated = await generatePreRevealedBoardAsync(config: targetConfig);
     if (!mounted || _config != targetConfig) return;
     setState(() => _board = generated);
     _startClock();
@@ -218,6 +230,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     if (_board.revealed[idx]) {
       final changed = _board.chord(r, c);
       if (changed) {
+        _clearHint();
         _handleOutcome();
         setState(() {});
       }
@@ -227,13 +240,15 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     if (_inputMode == MinesweeperInputMode.tapReveal) {
       final changed = _board.reveal(r, c);
       if (changed) {
+        _clearHint();
         _handleOutcome();
         setState(() {});
       }
     } else {
       final changed = _board.toggleFlag(r, c);
       if (changed) {
-        HapticFeedback.selectionClick();
+        _clearHint();
+        HapticService.selection();
         _persistBoard();
         setState(() {});
       }
@@ -246,6 +261,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     if (_board.revealed[idx]) {
       final changed = _board.chord(r, c);
       if (changed) {
+        _clearHint();
         _handleOutcome();
         setState(() => _pressedCell = null);
       }
@@ -255,13 +271,15 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     if (_inputMode == MinesweeperInputMode.tapReveal) {
       final changed = _board.toggleFlag(r, c);
       if (changed) {
-        HapticFeedback.mediumImpact();
+        _clearHint();
+        HapticService.medium();
         _persistBoard();
         setState(() => _pressedCell = null);
       }
     } else {
       final changed = _board.reveal(r, c);
       if (changed) {
+        _clearHint();
         _handleOutcome();
         setState(() => _pressedCell = null);
       }
@@ -271,7 +289,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   Future<void> _generateAndStart(int safeR, int safeC) async {
     final targetConfig = _config;
     setState(() => _board.status = MinesweeperStatus.generating);
-    HapticFeedback.lightImpact();
+    HapticService.light();
 
     final generated = await generateNoGuessBoardAsync(
       config: targetConfig,
@@ -294,11 +312,11 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   Future<void> _handleOutcome() async {
     _persistBoard();
     if (_board.status == MinesweeperStatus.lost) {
-      HapticFeedback.heavyImpact();
+      HapticService.heavy();
       _clockTimer?.cancel();
       await StorageService.instance.recordLoss(_config.recordKey);
     } else if (_board.status == MinesweeperStatus.won) {
-      HapticFeedback.mediumImpact();
+      HapticService.medium();
       _clockTimer?.cancel();
       final threeBv = _board.compute3BV();
       final threeBvPerSec = threeBv / math.max(1, _elapsedSeconds);
@@ -308,15 +326,17 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         threeBvPerSec: threeBvPerSec,
         minesCleared: _board.mineCount,
       );
-      final tier = _config.variant == MinesweeperVariant.brainburner
-          ? (_board.mineCount >= 50 ? 4 : 3)
-          : (_board.mineCount >= 80
-              ? 4
-              : _board.mineCount >= 35
-                  ? 3
-                  : _board.mineCount >= 18
-                      ? 2
-                      : 1);
+      final tier = switch (_config.variant) {
+        MinesweeperVariant.hell => 4,
+        MinesweeperVariant.brainburner => 3,
+        MinesweeperVariant.classic => _board.mineCount >= 80
+            ? 4
+            : _board.mineCount >= 35
+                ? 3
+                : _board.mineCount >= 18
+                    ? 2
+                    : 1,
+      };
       final earned = CurrencyService.rewardForPuzzle(
         tier: tier,
         isNewBest: outcome.isNewBest,
@@ -326,9 +346,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
       setState(() {});
       await showVictoryDialog(
         context,
-        gameTitle: _config.variant == MinesweeperVariant.brainburner
-            ? '烧脑扫雷'
-            : '无猜扫雷',
+        gameTitle: _screenTitle,
         difficultyLabel: '${_config.label} ${_config.compactSize}',
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
@@ -338,54 +356,159 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         onNewGame: _startNewGame,
       );
     } else {
-      HapticFeedback.lightImpact();
+      HapticService.light();
     }
   }
+
+  Future<void> _openHintSheet() async {
+    if (_board.status != MinesweeperStatus.playing) return;
+    final hint = findLogicalHint(_board);
+    if (hint == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前没有可推导的新提示')),
+      );
+      return;
+    }
+
+    // Wrong flag conflict is always reported for FREE!
+    if (hint.hasConflict) {
+      HapticService.heavy();
+      setState(() {
+        _activeHint = hint;
+        _hintShowTarget = false;
+      });
+      return;
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final alreadyLight = _activeHint != null &&
+        !_activeHint!.hasConflict &&
+        !_hintShowTarget;
+    final fullCost = alreadyLight ? 1 : 2;
+    final balance = CurrencyService.instance.balance;
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: cs.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '逻辑提示',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '余额 ◆ $balance',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '按获取信息量消耗灵感点，当前可推层级：${hint.tier.label}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 14),
+              if (!alreadyLight) ...[
+                _HintOptionTile(
+                  title: '轻提示 · 高亮相关线索数字',
+                  subtitle: '指出推理层级并框出参与推导的数字，结论留给你自己推',
+                  cost: 1,
+                  canAfford: balance >= 1,
+                  onTap: () => Navigator.of(ctx).pop('light'),
+                ),
+                const SizedBox(height: 8),
+              ],
+              _HintOptionTile(
+                title: alreadyLight ? '展开完整提示 · 标出目标格' : '完整提示 · 线索 + 目标结论',
+                subtitle: '高亮线索数字，同时直接标出下一步必安全或必雷的目标格',
+                cost: fullCost,
+                canAfford: balance >= fullCost,
+                onTap: () => Navigator.of(ctx).pop('full'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (choice == null) return;
+    final cost = choice == 'light' ? 1 : fullCost;
+    final paid = await CurrencyService.instance.spend(cost);
+    if (!paid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('灵感点不足，通关任意小游戏即可获取 ◆')),
+      );
+      return;
+    }
+
+    HapticService.selection();
+    setState(() {
+      _activeHint = hint;
+      _hintShowTarget = choice == 'full';
+    });
+  }
+
+  String get _screenTitle => switch (_config.variant) {
+        MinesweeperVariant.classic => '无猜扫雷',
+        MinesweeperVariant.brainburner => '烧脑扫雷',
+        MinesweeperVariant.hell => '地狱残局',
+      };
 
   void _openGuideSheet() {
     showGameGuideSheet(
       context,
-      code: '01 · MINESWEEPER',
-      title: '无猜扫雷',
-      subtitle: '基本玩法、手势操作与高阶推理思路',
+      code: 'MINESWEEPER',
+      title: '扫雷',
+      subtitle: '三模式玩法说明与进阶推理思路',
       gameplaySections: const [
         GuideSection(
           indexLabel: '01',
-          title: '核心规则',
-          body: '翻开所有非雷格即通关。每个数字代表周围 8 格内的地雷数量；本版本保证 100% 纯逻辑无猜，绝不出现 50/50 赌运气局面。',
+          title: '经典 / 烧脑 / 地狱三种模式',
+          body: '经典：首击开阔的标准盘面；烧脑：高雷密并预开适度冗余数字，节奏紧凑；地狱：6×6~10×8 小盘残局，零冗余线索，必须运用多格耦合反证或全局剩雷数破局。',
         ),
         GuideSection(
           indexLabel: '02',
-          title: '双模式反转 + 快捷开格',
-          body: '底部大按钮可一键反转「点按开格/长按标旗」与「点按标旗/长按开格」，且 App 会永久记住你的习惯。点击已翻开且周围旗数已满足的数字格，会自动快捷翻开周围剩余安全格。',
+          title: '双模式反转 + 快捷开格 + 逻辑提示',
+          body: '底部按钮一键反转点按与长按行为并自动记忆；点击已满足旗数的数字格可快捷开格；卡壳时可点右上角灯泡消耗少量灵感点查看线索高亮或完整推演。',
         ),
         GuideSection(
           indexLabel: '03',
-          title: '进阶推理思路（烧脑模式必备）',
-          body: '遇到单格推不动时，把相邻两个数字的未知格做差：例如经典 1-2-1 定式（两头必雷）、1-2-2-1 定式（中间两格必雷），以及利用顶部剩余雷数在终局做全局计数排除。',
+          title: '4 层核心推理思路',
+          body: 'L1 单格直推 → L2 相邻两格区域做差（“1-2”式及其延伸）→ L3 串联多格假设反证 → L4 结合顶部剩余雷数在全局多个独立区域间做总数博弈。',
         ),
       ],
-      algorithmSubtitle: '4 层确定性逻辑求解器 + 烧脑高密筛选机制',
+      algorithmSubtitle: '4 层分层证明求解器 + 极小锚点剪枝 + 剩雷全局耦合',
       algorithmSections: const [
         GuideSection(
           indexLabel: '01',
-          title: '首击 3×3 安全区',
-          body: '棋盘在你点击第一格后才在后台 Isolate 线程生成，并强制保证点击点及其周围 3×3 范围内无雷，确保开局必定展开有效推理边界。',
+          title: '4 层严格优先级证明求解器',
+          body: '求解器按 L1（单格）→ L2（双格差集）→ L3（局部连通分量精确回溯）→ L4（全局剩余雷数跨分量区间裁剪）逐层推进，精准量化每一局的真实逻辑深度。',
         ),
         GuideSection(
           indexLabel: '02',
-          title: '单格传播 + 双格差集不等式',
-          body: '求解器先做单格确定性展开；停滞后对相邻边界数字 A、B 利用 mines(B\\A) − mines(A\\B) = remB − remA。若差值等于 |B\\A|，则 B\\A 全为雷且 A\\B 全安全。',
-        ),
-        GuideSection(
-          indexLabel: '03',
-          title: '全局雷数 + 连通分量精确 DFS',
-          body: '对仍耦合的边界按连通分量拆解，做带剪枝的精确回溯——只在所有合法解中 100% 恒为雷或恒安全的格子才会推进。',
-        ),
-        GuideSection(
-          indexLabel: '04',
-          title: '烧脑高密（预开稀疏线索 + 极小锚点剪枝）',
-          body: '烧脑模式将雷密度拉高至 ~35%（常规首击无解）。生成时先在后台反复增补安全锚点直到 4 层求解器 100% 通关，再做极小锚点剪枝——逐个尝试撤回多余线索，只保留最精简的稀疏开局数字，既保证零猜测，又把推理强度拉满。',
+          title: '烧脑模式 vs 地狱残局的构造区别',
+          body: '烧脑模式在极小锚点剪枝后额外多开约 25% 冗余数字格，把推理量控制在流畅的 L2 节奏；地狱模式则在紧凑小盘面上保持零冗余，并主动筛选触发 L3/L4 深层推理的纯逻辑残局。',
         ),
       ],
     );
@@ -408,12 +531,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         title: Row(
           children: [
             Flexible(
-              child: Text(
-                _config.variant == MinesweeperVariant.brainburner
-                    ? '烧脑扫雷'
-                    : '无猜扫雷',
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: Text(_screenTitle, overflow: TextOverflow.ellipsis),
             ),
             const SizedBox(width: 8),
             Container(
@@ -435,14 +553,27 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: '玩法与算法说明',
+            tooltip: '逻辑提示',
+            onPressed: _board.status == MinesweeperStatus.playing
+                ? _openHintSheet
+                : null,
+            icon: Icon(
+              Icons.lightbulb_outline_rounded,
+              size: 20,
+              color: _board.status == MinesweeperStatus.playing
+                  ? cs.primary
+                  : cs.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
+          ),
+          IconButton(
+            tooltip: '玩法说明',
             onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
+            icon: const Icon(Icons.help_outline_rounded, size: 20),
           ),
           IconButton(
             tooltip: '适配全盘',
             onPressed: () {
-              HapticFeedback.selectionClick();
+              HapticService.selection();
               _viewportController.fitToViewport(forceWholeBoard: true);
             },
             icon: const Icon(Icons.fit_screen_rounded, size: 20),
@@ -450,7 +581,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
           IconButton(
             tooltip: '新局',
             onPressed: () {
-              HapticFeedback.lightImpact();
+              HapticService.light();
               _startNewGame();
             },
             icon: const Icon(Icons.refresh_rounded, size: 21),
@@ -488,10 +619,86 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                       : '--:--',
                 ),
                 const Spacer(),
+                if (_board.status == MinesweeperStatus.playing &&
+                    _board.maxLogicTier >= 2)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: cs.outlineVariant),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      'L${_board.maxLogicTier}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ),
                 _StatusTag(status: _board.status),
               ],
             ),
           ),
+
+          // Active Hint Banner
+          if (_activeHint != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: _activeHint!.hasConflict
+                    ? cs.error.withValues(alpha: 0.12)
+                    : cs.primary.withValues(alpha: 0.10),
+                border: Border(
+                  bottom: BorderSide(color: cs.outlineVariant, width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _activeHint!.hasConflict
+                              ? '发现逻辑矛盾'
+                              : _activeHint!.tier.label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: _activeHint!.hasConflict
+                                ? cs.error
+                                : cs.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _activeHint!.hasConflict
+                              ? _activeHint!.explanation
+                              : (_hintShowTarget
+                                  ? _activeHint!.explanation
+                                  : (_activeHint!.clueIndices.isNotEmpty
+                                      ? '请观察高亮的 ${_activeHint!.clueIndices.length} 个线索数字，可推出下一步（再点 💡 可展开结论）'
+                                      : '请结合顶部剩余雷数做全局推演（再点 💡 可展开结论）')),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(_clearHint),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ),
 
           // Edge-to-edge Swiss board viewport
           Expanded(
@@ -516,6 +723,9 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                         boardColors: bc,
                         brightness: Theme.of(context).brightness,
                         pressedCell: _pressedCell,
+                        accentColor: cs.primary,
+                        hint: _activeHint,
+                        hintShowTarget: _hintShowTarget,
                       ),
                     ),
                   ),
@@ -546,9 +756,9 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              _config.variant == MinesweeperVariant.brainburner
-                                  ? '正在筛选烧脑高密无猜盘面…'
-                                  : '正在逻辑校验无猜盘面…',
+                              _config.variant == MinesweeperVariant.hell
+                                  ? '正在构造高深度无猜残局…'
+                                  : '正在校验无猜盘面…',
                             ),
                           ],
                         ),
@@ -559,7 +769,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
             ),
           ),
 
-          // Crisp Swiss bottom dock: Mode Invert button (persisted!)
+          // Crisp Swiss bottom dock: Mode Invert button
           Container(
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
@@ -574,7 +784,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                 child: _ModeInvertBar(
                   mode: _inputMode,
                   onToggle: () {
-                    HapticFeedback.selectionClick();
+                    HapticService.selection();
                     final next = _inputMode == MinesweeperInputMode.tapReveal
                         ? MinesweeperInputMode.tapFlag
                         : MinesweeperInputMode.tapReveal;
@@ -586,6 +796,83 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HintOptionTile extends StatelessWidget {
+  const _HintOptionTile({
+    required this.title,
+    required this.subtitle,
+    required this.cost,
+    required this.canAfford,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final int cost;
+  final bool canAfford;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: canAfford
+                      ? cs.primary.withValues(alpha: 0.14)
+                      : cs.surfaceContainer,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Text(
+                  '-$cost ◆',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: canAfford ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -653,7 +940,7 @@ class _ModeInvertBar extends StatelessWidget {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      '点击反转模式（自动记忆） · 点数字快捷开格',
+                      '点击切换操作模式 · 点数字快捷开格',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: cs.onSurfaceVariant,
@@ -662,16 +949,6 @@ class _ModeInvertBar extends StatelessWidget {
                   ],
                 ),
               ),
-              Text(
-                'INVERT',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.0,
-                  color: isTapReveal ? cs.onSurfaceVariant : bc.flagColor,
-                ),
-              ),
-              const SizedBox(width: 4),
               Icon(
                 Icons.swap_horiz_rounded,
                 size: 18,
@@ -784,6 +1061,9 @@ class _MinesweeperPainter extends CustomPainter {
     required this.boardColors,
     required this.brightness,
     required this.pressedCell,
+    required this.accentColor,
+    required this.hint,
+    required this.hintShowTarget,
   });
 
   final MinesweeperBoard board;
@@ -791,6 +1071,9 @@ class _MinesweeperPainter extends CustomPainter {
   final BoardColors boardColors;
   final Brightness brightness;
   final (int, int)? pressedCell;
+  final Color accentColor;
+  final MinesweeperHint? hint;
+  final bool hintShowTarget;
 
   static const _lightNumberColors = <Color>[
     Colors.transparent,
@@ -848,6 +1131,14 @@ class _MinesweeperPainter extends CustomPainter {
       ..strokeCap = StrokeCap.square;
     final minePaint = Paint()..color = boardColors.mineColor;
 
+    final clueHighlightSet = hint != null && !hint!.hasConflict
+        ? hint!.clueIndices.toSet()
+        : const <int>{};
+    final targetHighlightIdx =
+        (hint != null && !hint!.hasConflict && hintShowTarget)
+            ? hint!.targetIndex
+            : -1;
+
     const rrectRadius = Radius.circular(2.0);
     const gap = 0.8;
 
@@ -864,8 +1155,24 @@ class _MinesweeperPainter extends CustomPainter {
 
         if (board.revealed[idx]) {
           final isExploded = board.explodedIndex == idx;
-          canvas.drawRRect(rrect, isExploded ? dangerPaint : revealedPaint);
-          canvas.drawRRect(rrect, revealedBorderPaint);
+          final isClueHint = clueHighlightSet.contains(idx);
+          canvas.drawRRect(
+            rrect,
+            isExploded
+                ? dangerPaint
+                : isClueHint
+                    ? (Paint()..color = accentColor.withValues(alpha: 0.16))
+                    : revealedPaint,
+          );
+          canvas.drawRRect(
+            rrect,
+            isClueHint
+                ? (Paint()
+                  ..color = accentColor
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 2.0)
+                : revealedBorderPaint,
+          );
 
           if (board.mines[idx]) {
             _drawMine(canvas, rect, minePaint);
@@ -892,8 +1199,19 @@ class _MinesweeperPainter extends CustomPainter {
           }
         } else {
           final isPressed = pressedCell == (r, c);
+          final isTargetHint = idx == targetHighlightIdx;
           canvas.drawRRect(rrect, isPressed ? pressedPaint : hiddenPaint);
-          canvas.drawRRect(rrect, hiddenBorderPaint);
+          canvas.drawRRect(
+            rrect,
+            isTargetHint
+                ? (Paint()
+                  ..color = hint!.isMine
+                      ? boardColors.flagColor
+                      : const Color(0xFF16A34A)
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 2.4)
+                : hiddenBorderPaint,
+          );
 
           if (board.flagged[idx]) {
             _drawFlag(canvas, rect, flagPaint, polePaint);

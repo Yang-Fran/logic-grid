@@ -34,7 +34,7 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
         return StatefulBuilder(
           builder: (ctx, setLocal) {
             final maxRatio =
-                _variant == MinesweeperVariant.brainburner ? 0.42 : 0.30;
+                _variant == MinesweeperVariant.classic ? 0.30 : 0.42;
             final maxMines = ((rows * cols) * maxRatio).floor().clamp(1, 300);
             if (mines > maxMines) mines = maxMines;
             return Dialog(
@@ -191,7 +191,7 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
 
           const SizedBox(height: 16),
 
-          // Variant selector (Classic vs Brainburner)
+          // 3-Mode Variant Selector (Classic / Brainburner / Hell)
           Row(
             children: [
               for (final v in MinesweeperVariant.values) ...[
@@ -199,7 +199,6 @@ class _MinesweeperHubScreenState extends State<MinesweeperHubScreen> {
                   child: _VariantTab(
                     selected: _variant == v,
                     label: v.label,
-                    badge: v == MinesweeperVariant.brainburner ? 'HARD' : null,
                     onTap: () {
                       HapticFeedback.selectionClick();
                       setState(() => _variant = v);
@@ -362,12 +361,10 @@ class _VariantTab extends StatelessWidget {
     required this.selected,
     required this.label,
     required this.onTap,
-    this.badge,
   });
 
   final bool selected;
   final String label;
-  final String? badge;
   final VoidCallback onTap;
 
   @override
@@ -389,37 +386,15 @@ class _VariantTab extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? cs.primary : cs.onSurface,
-                ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? cs.primary : cs.onSurface,
               ),
-              if (badge != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: selected ? cs.primary : cs.surfaceContainer,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: Text(
-                    badge!,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: selected ? cs.onPrimary : cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),

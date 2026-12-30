@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Offline currency ("灵感点 ◆") awarded on wins and spent on logic hints.
+/// Offline currency ("灵感点 ◆") with clean small denominations (+1..+4).
 /// Undo is ALWAYS free and never consumes Inspiration Points.
 class CurrencyService {
   CurrencyService._();
@@ -9,7 +9,7 @@ class CurrencyService {
   static final CurrencyService instance = CurrencyService._();
 
   static const _kBalanceKey = 'pref_inspiration_points';
-  static const int starterBalance = 30;
+  static const int starterBalance = 10;
 
   SharedPreferences? _prefs;
   final ValueNotifier<int> balanceNotifier = ValueNotifier<int>(starterBalance);
@@ -37,7 +37,6 @@ class CurrencyService {
   }
 
   /// Atomically deducts [cost] if sufficient balance exists.
-  /// Returns true on success, false if balance is insufficient.
   Future<bool> spend(int cost) async {
     if (cost <= 0) return true;
     if (balance < cost) return false;
@@ -52,27 +51,28 @@ class CurrencyService {
     await _prefs?.setInt(_kBalanceKey, starterBalance);
   }
 
-  /// Standardized reward for logic/clear puzzles based on difficulty tier (1..4).
+  /// Small-denomination reward for logic/clear puzzles (+1/+2/+3/+4, +1 PB bonus).
   static int rewardForPuzzle({
     required int tier,
     bool isNewBest = false,
   }) {
-    final base = switch (tier.clamp(1, 4)) {
-      1 => 5,
-      2 => 12,
-      3 => 25,
-      _ => 40,
-    };
-    return base + (isNewBest ? 5 : 0);
+    final base = tier.clamp(1, 4);
+    return base + (isNewBest ? 1 : 0);
   }
 
-  /// Standardized reward for score-based arcade runs.
+  /// Small-denomination reward for score-based arcade runs (+1..+4).
   static int rewardForArcade({
     required int score,
     bool isNewHigh = false,
   }) {
     if (score <= 0) return 0;
-    final base = (score ~/ 150).clamp(2, 35);
-    return base + (isNewHigh ? 5 : 0);
+    final base = score >= 3000
+        ? 4
+        : score >= 1500
+            ? 3
+            : score >= 500
+                ? 2
+                : 1;
+    return base + (isNewHigh ? 1 : 0);
   }
 }

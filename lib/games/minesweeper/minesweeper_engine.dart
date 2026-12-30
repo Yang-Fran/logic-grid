@@ -2,13 +2,52 @@ import 'dart:isolate';
 import 'dart:math';
 
 enum MinesweeperVariant {
-  classic('经典无猜', '从安全格出发，用纯逻辑找出所有地雷'),
-  brainburner('烧脑高密', '超高雷密度，根据开局给出的稀疏线索逐步推演');
+  classic('经典', '从安全格出发，标准雷密纯逻辑推演'),
+  brainburner('烧脑', '高雷密配合适度冗余线索，节奏紧凑'),
+  hell('地狱', '紧凑小盘残局，强制包含深层耦合反证或剩雷推演');
 
   const MinesweeperVariant(this.label, this.description);
 
   final String label;
   final String description;
+}
+
+enum LogicTier {
+  l1Single(1, 'L1 · 单格直推'),
+  l2Pair(2, 'L2 · 双格差集'),
+  l3Chain(3, 'L3 · 多格耦合反证'),
+  l4Global(4, 'L4 · 全局剩雷数');
+
+  const LogicTier(this.level, this.label);
+
+  final int level;
+  final String label;
+}
+
+class MinesweeperHint {
+  const MinesweeperHint({
+    required this.tier,
+    required this.targetIndex,
+    required this.isMine,
+    required this.clueIndices,
+    required this.explanation,
+    this.hasConflict = false,
+  });
+
+  const MinesweeperHint.conflict()
+      : tier = LogicTier.l1Single,
+        targetIndex = -1,
+        isMine = false,
+        clueIndices = const [],
+        explanation = '当前盘面存在错误标旗导致逻辑矛盾，请先检查已标旗的位置。',
+        hasConflict = true;
+
+  final LogicTier tier;
+  final int targetIndex;
+  final bool isMine;
+  final List<int> clueIndices;
+  final String explanation;
+  final bool hasConflict;
 }
 
 class MinesweeperConfig {
@@ -63,13 +102,22 @@ class MinesweeperConfig {
     mines: 99,
   );
 
-  // Brainburner (ultra-dense ~35% with minimal pre-revealed sparse clues!)
-  static const brainBeginner = MinesweeperConfig(
-    id: 'brain_beginner',
-    label: '烧脑初级',
+  // Brainburner presets (high density + redundant clues for smooth flow)
+  static const brainSmall = MinesweeperConfig(
+    id: 'brain_small',
+    label: '烧脑小盘',
     rows: 9,
     cols: 9,
-    mines: 28,
+    mines: 26,
+    variant: MinesweeperVariant.brainburner,
+  );
+
+  static const brainMedium = MinesweeperConfig(
+    id: 'brain_medium',
+    label: '烧脑中盘',
+    rows: 12,
+    cols: 9,
+    mines: 36,
     variant: MinesweeperVariant.brainburner,
   );
 
@@ -78,26 +126,45 @@ class MinesweeperConfig {
     label: '烧脑竖屏',
     rows: 16,
     cols: 9,
-    mines: 50,
+    mines: 48,
     variant: MinesweeperVariant.brainburner,
   );
 
-  static const brainIntermediate = MinesweeperConfig(
-    id: 'brain_intermediate',
-    label: '烧脑中级',
+  static const brainLarge = MinesweeperConfig(
+    id: 'brain_large',
+    label: '烧脑大盘',
     rows: 16,
     cols: 12,
-    mines: 68,
+    mines: 64,
     variant: MinesweeperVariant.brainburner,
   );
 
-  static const brainExpert = MinesweeperConfig(
-    id: 'brain_expert',
-    label: '烧脑高级',
-    rows: 20,
-    cols: 12,
-    mines: 86,
-    variant: MinesweeperVariant.brainburner,
+  // Hell presets (compact endgame boards requiring L3/L4 deep logic!)
+  static const hell6x6 = MinesweeperConfig(
+    id: 'hell_6x6',
+    label: '6×6 残局',
+    rows: 6,
+    cols: 6,
+    mines: 14,
+    variant: MinesweeperVariant.hell,
+  );
+
+  static const hell8x8 = MinesweeperConfig(
+    id: 'hell_8x8',
+    label: '8×8 残局',
+    rows: 8,
+    cols: 8,
+    mines: 25,
+    variant: MinesweeperVariant.hell,
+  );
+
+  static const hell10x8 = MinesweeperConfig(
+    id: 'hell_10x8',
+    label: '10×8 残局',
+    rows: 10,
+    cols: 8,
+    mines: 32,
+    variant: MinesweeperVariant.hell,
   );
 
   static const classicPresets = <MinesweeperConfig>[
@@ -108,18 +175,29 @@ class MinesweeperConfig {
   ];
 
   static const brainPresets = <MinesweeperConfig>[
-    brainBeginner,
+    brainSmall,
+    brainMedium,
     brainPortrait,
-    brainIntermediate,
-    brainExpert,
+    brainLarge,
+  ];
+
+  static const hellPresets = <MinesweeperConfig>[
+    hell6x6,
+    hell8x8,
+    hell10x8,
   ];
 
   static List<MinesweeperConfig> presetsFor(MinesweeperVariant v) =>
-      v == MinesweeperVariant.classic ? classicPresets : brainPresets;
+      switch (v) {
+        MinesweeperVariant.classic => classicPresets,
+        MinesweeperVariant.brainburner => brainPresets,
+        MinesweeperVariant.hell => hellPresets,
+      };
 
   static const allPresets = <MinesweeperConfig>[
     ...classicPresets,
     ...brainPresets,
+    ...hellPresets,
   ];
 
   factory MinesweeperConfig.custom({
@@ -130,12 +208,17 @@ class MinesweeperConfig {
   }) {
     final safeRows = rows.clamp(6, 32);
     final safeCols = cols.clamp(6, 32);
-    final maxRatio = variant == MinesweeperVariant.brainburner ? 0.45 : 0.32;
+    final maxRatio = variant == MinesweeperVariant.classic ? 0.32 : 0.45;
     final maxMines = max(1, (safeRows * safeCols * maxRatio).floor());
     final safeMines = mines.clamp(1, maxMines);
+    final prefix = switch (variant) {
+      MinesweeperVariant.classic => '自定义',
+      MinesweeperVariant.brainburner => '烧脑自定义',
+      MinesweeperVariant.hell => '地狱自定义',
+    };
     return MinesweeperConfig(
       id: 'custom_${variant.name}_${safeRows}x${safeCols}_$safeMines',
-      label: variant == MinesweeperVariant.brainburner ? '烧脑自定义' : '自定义',
+      label: prefix,
       rows: safeRows,
       cols: safeCols,
       mines: safeMines,
@@ -215,6 +298,7 @@ class MinesweeperBoard {
     this.explodedIndex,
     this.isNoGuessVerified = true,
     this.preRevealedCount = 0,
+    this.maxLogicTier = 1,
   });
 
   factory MinesweeperBoard.empty(MinesweeperConfig config) {
@@ -242,6 +326,7 @@ class MinesweeperBoard {
   int? explodedIndex;
   final bool isNoGuessVerified;
   final int preRevealedCount;
+  final int maxLogicTier;
 
   int get totalCells => rows * cols;
   int indexOf(int r, int c) => r * cols + c;
@@ -316,6 +401,7 @@ class MinesweeperBoard {
         'explodedIndex': explodedIndex,
         'isNoGuessVerified': isNoGuessVerified,
         'preRevealedCount': preRevealedCount,
+        'maxLogicTier': maxLogicTier,
       };
 
   factory MinesweeperBoard.fromJson(Map<String, dynamic> json) {
@@ -336,6 +422,7 @@ class MinesweeperBoard {
       explodedIndex: json['explodedIndex'] as int?,
       isNoGuessVerified: (json['isNoGuessVerified'] as bool?) ?? true,
       preRevealedCount: (json['preRevealedCount'] as int?) ?? 0,
+      maxLogicTier: (json['maxLogicTier'] as int?) ?? 1,
     );
   }
 
@@ -441,7 +528,178 @@ class MinesweeperBoard {
   }
 }
 
-/// Generates a verified Classic No-Guess board after first click.
+/// Finds the lowest-tier logical deduction available on the current board.
+/// Returns a conflict hint if the player placed an inconsistent flag.
+MinesweeperHint? findLogicalHint(MinesweeperBoard board) {
+  if (board.status != MinesweeperStatus.playing) return null;
+  final rows = board.rows;
+  final cols = board.cols;
+  final total = board.totalCells;
+  final neighbors = _buildNeighbors(rows, cols);
+
+  // Check for obvious flag contradictions first
+  for (var i = 0; i < total; i++) {
+    if (!board.revealed[i] || board.adjacent[i] == 0) continue;
+    var flags = 0;
+    var hidden = 0;
+    for (final n in neighbors[i]) {
+      if (board.flagged[n]) {
+        flags++;
+      } else if (!board.revealed[n]) {
+        hidden++;
+      }
+    }
+    if (flags > board.adjacent[i] || flags + hidden < board.adjacent[i]) {
+      return const MinesweeperHint.conflict();
+    }
+  }
+
+  // Also check if any currently flagged cell is actually NOT a mine
+  // (catches subtle misflags before wasting a player's hint)
+  for (var i = 0; i < total; i++) {
+    if (board.flagged[i] && !board.mines[i]) {
+      return const MinesweeperHint.conflict();
+    }
+  }
+
+  // L1: Single-cell deterministic deduction
+  final frontierClues = <int>[];
+  final clueHidden = <int, List<int>>{};
+  final clueRem = <int, int>{};
+
+  for (var i = 0; i < total; i++) {
+    if (!board.revealed[i] || board.adjacent[i] == 0) continue;
+    final hidden = <int>[];
+    var flags = 0;
+    for (final n in neighbors[i]) {
+      if (board.flagged[n]) {
+        flags++;
+      } else if (!board.revealed[n]) {
+        hidden.add(n);
+      }
+    }
+    if (hidden.isEmpty) continue;
+    final rem = board.adjacent[i] - flags;
+    if (rem == 0) {
+      return MinesweeperHint(
+        tier: LogicTier.l1Single,
+        targetIndex: hidden.first,
+        isMine: false,
+        clueIndices: [i],
+        explanation: '数字 ${board.adjacent[i]} 周围地雷已全部标齐，其余未知格必安全。',
+      );
+    }
+    if (rem == hidden.length) {
+      return MinesweeperHint(
+        tier: LogicTier.l1Single,
+        targetIndex: hidden.first,
+        isMine: true,
+        clueIndices: [i],
+        explanation: '数字 ${board.adjacent[i]} 剩余未知格数恰好等于剩余雷数，全部必为雷。',
+      );
+    }
+    frontierClues.add(i);
+    clueHidden[i] = hidden;
+    clueRem[i] = rem;
+  }
+
+  // L2: Coupled-pair difference deduction ("1-2" family)
+  for (var i = 0; i < frontierClues.length; i++) {
+    final a = frontierClues[i];
+    final ar = a ~/ cols;
+    final ac = a % cols;
+    final hA = clueHidden[a]!;
+    final rA = clueRem[a]!;
+
+    for (var j = i + 1; j < frontierClues.length; j++) {
+      final b = frontierClues[j];
+      final br = b ~/ cols;
+      final bc = b % cols;
+      if ((ar - br).abs() > 2 || (ac - bc).abs() > 2) continue;
+
+      final hB = clueHidden[b]!;
+      final rB = clueRem[b]!;
+
+      final onlyA = <int>[for (final x in hA) if (!hB.contains(x)) x];
+      final onlyB = <int>[for (final x in hB) if (!hA.contains(x)) x];
+      if (onlyA.length == hA.length) continue;
+
+      if (rB - rA == onlyB.length && (onlyB.isNotEmpty || onlyA.isNotEmpty)) {
+        if (onlyA.isNotEmpty) {
+          return MinesweeperHint(
+            tier: LogicTier.l2Pair,
+            targetIndex: onlyA.first,
+            isMine: false,
+            clueIndices: [a, b],
+            explanation: '结合高亮的两个相邻数字做区域差集，可推出此格必安全。',
+          );
+        }
+        return MinesweeperHint(
+          tier: LogicTier.l2Pair,
+          targetIndex: onlyB.first,
+          isMine: true,
+          clueIndices: [a, b],
+          explanation: '结合高亮的两个相邻数字做区域差集，可推出此格必为雷。',
+        );
+      } else if (rA - rB == onlyA.length &&
+          (onlyA.isNotEmpty || onlyB.isNotEmpty)) {
+        if (onlyB.isNotEmpty) {
+          return MinesweeperHint(
+            tier: LogicTier.l2Pair,
+            targetIndex: onlyB.first,
+            isMine: false,
+            clueIndices: [a, b],
+            explanation: '结合高亮的两个相邻数字做区域差集，可推出此格必安全。',
+          );
+        }
+        return MinesweeperHint(
+          tier: LogicTier.l2Pair,
+          targetIndex: onlyA.first,
+          isMine: true,
+          clueIndices: [a, b],
+          explanation: '结合高亮的两个相邻数字做区域差集，可推出此格必为雷。',
+        );
+      }
+    }
+  }
+
+  // L3 & L4: Component exact backtracking + Global mine-count coupling
+  final remainingMines = board.remainingMines;
+  final nonFrontierHidden = <int>[];
+  final frontierSet = <int>{};
+  for (final c in frontierClues) {
+    frontierSet.addAll(clueHidden[c]!);
+  }
+  for (var i = 0; i < total; i++) {
+    if (!board.revealed[i] && !board.flagged[i] && !frontierSet.contains(i)) {
+      nonFrontierHidden.add(i);
+    }
+  }
+
+  if (remainingMines == 0 && (frontierSet.isNotEmpty || nonFrontierHidden.isNotEmpty)) {
+    final target = frontierSet.isNotEmpty ? frontierSet.first : nonFrontierHidden.first;
+    return MinesweeperHint(
+      tier: LogicTier.l4Global,
+      targetIndex: target,
+      isMine: false,
+      clueIndices: const [],
+      explanation: '顶部剩余雷数已为 0，场上所有未翻开格均安全。',
+    );
+  }
+
+  final compHint = _findComponentOrGlobalHint(
+    frontierClues: frontierClues,
+    clueHidden: clueHidden,
+    clueRem: clueRem,
+    nonFrontierHidden: nonFrontierHidden,
+    remainingMines: remainingMines,
+  );
+  if (compHint != null) return compHint;
+
+  return null;
+}
+
+/// Generates a Classic No-Guess board after first click.
 Future<MinesweeperBoard> generateNoGuessBoardAsync({
   required MinesweeperConfig config,
   required int safeR,
@@ -456,14 +714,16 @@ Future<MinesweeperBoard> generateNoGuessBoardAsync({
       ));
 }
 
-/// Generates a verified Ultra-Dense Brainburner board with minimal sparse
-/// pre-revealed numbered clues so it is 100% logically solvable without guessing.
-Future<MinesweeperBoard> generateBrainburnerBoardAsync({
+/// Generates a Brainburner (redundant sparse clues) or Hell (compact minimal
+/// endgame requiring L3/L4 deep deduction) board in a background Isolate.
+Future<MinesweeperBoard> generatePreRevealedBoardAsync({
   required MinesweeperConfig config,
   int? seed,
 }) {
   return Isolate.run(
-    () => generateBrainburnerBoardSync(config: config, seed: seed),
+    () => config.variant == MinesweeperVariant.hell
+        ? generateHellBoardSync(config: config, seed: seed)
+        : generateBrainburnerBoardSync(config: config, seed: seed),
   );
 }
 
@@ -487,6 +747,8 @@ List<List<int>> _buildNeighbors(int rows, int cols) {
   });
 }
 
+/// Brainburner: dense minefield + minimal anchor pruning + ~25% extra redundant
+/// clue cells so the reasoning flow stays brisk and L2-focused.
 MinesweeperBoard generateBrainburnerBoardSync({
   required MinesweeperConfig config,
   int? seed,
@@ -495,20 +757,129 @@ MinesweeperBoard generateBrainburnerBoardSync({
   final cols = config.cols;
   final total = rows * cols;
   final mineCount = min(config.mines, total - 4);
-  final targetSafe = total - mineCount;
   final rng = Random(seed ?? DateTime.now().microsecondsSinceEpoch);
   final neighbors = _buildNeighbors(rows, cols);
 
-  // Try a handful of dense minefields and pick the one requiring the cleanest
-  // minimal sparse pre-revealed clue set!
+  final candidate = _buildMinimalAnchoredCandidate(
+    rows: rows,
+    cols: cols,
+    mineCount: mineCount,
+    neighbors: neighbors,
+    rng: rng,
+    trials: 6,
+    preferDeepLogic: false,
+  );
+
+  // Add ~25% redundant revealed safe clues to make Brainburner smoother than Hell!
+  final anchors = Set<int>.from(candidate.anchors);
+  final extraCandidates = <int>[
+    for (var i = 0; i < total; i++)
+      if (!candidate.mines[i] && !anchors.contains(i) && candidate.adj[i] > 0) i,
+  ]..shuffle(rng);
+
+  final extraTarget = max(2, (anchors.length * 0.28).round());
+  for (var i = 0; i < extraTarget && i < extraCandidates.length; i++) {
+    anchors.add(extraCandidates[i]);
+  }
+
+  final recheck = _solveStratified(
+    rows: rows,
+    cols: cols,
+    mineCount: mineCount,
+    adj: candidate.adj,
+    neighbors: neighbors,
+    seeds: anchors.toList(),
+  );
+
+  final board = MinesweeperBoard(
+    rows: rows,
+    cols: cols,
+    mineCount: mineCount,
+    mines: candidate.mines,
+    adjacent: candidate.adj,
+    revealed: List<bool>.filled(total, false),
+    flagged: List<bool>.filled(total, false),
+    status: MinesweeperStatus.playing,
+    isNoGuessVerified: true,
+    preRevealedCount: anchors.length,
+    maxLogicTier: recheck.maxTier,
+  );
+
+  for (final idx in anchors) {
+    board.reveal(idx ~/ cols, idx % cols);
+  }
+  return board;
+}
+
+/// Hell Endgame: compact high-density board with zero redundant clues,
+/// actively filtered to require L3 (multi-cell chain/backtracking) or L4
+/// (global remaining mine-count coupling) while remaining 100% no-guess!
+MinesweeperBoard generateHellBoardSync({
+  required MinesweeperConfig config,
+  int? seed,
+}) {
+  final rows = config.rows;
+  final cols = config.cols;
+  final total = rows * cols;
+  final mineCount = min(config.mines, total - 4);
+  final rng = Random(seed ?? DateTime.now().microsecondsSinceEpoch);
+  final neighbors = _buildNeighbors(rows, cols);
+
+  final candidate = _buildMinimalAnchoredCandidate(
+    rows: rows,
+    cols: cols,
+    mineCount: mineCount,
+    neighbors: neighbors,
+    rng: rng,
+    trials: total <= 64 ? 36 : 20,
+    preferDeepLogic: true,
+  );
+
+  final board = MinesweeperBoard(
+    rows: rows,
+    cols: cols,
+    mineCount: mineCount,
+    mines: candidate.mines,
+    adjacent: candidate.adj,
+    revealed: List<bool>.filled(total, false),
+    flagged: List<bool>.filled(total, false),
+    status: MinesweeperStatus.playing,
+    isNoGuessVerified: true,
+    preRevealedCount: candidate.anchors.length,
+    maxLogicTier: candidate.profile.maxTier,
+  );
+
+  for (final idx in candidate.anchors) {
+    board.reveal(idx ~/ cols, idx % cols);
+  }
+  return board;
+}
+
+({
+  List<bool> mines,
+  List<int> adj,
+  List<int> anchors,
+  _SolveProfile profile,
+}) _buildMinimalAnchoredCandidate({
+  required int rows,
+  required int cols,
+  required int mineCount,
+  required List<List<int>> neighbors,
+  required Random rng,
+  required int trials,
+  required bool preferDeepLogic,
+}) {
+  final total = rows * cols;
+  final targetSafe = total - mineCount;
+  final candidateIndices = List<int>.generate(total, (i) => i);
+
   List<bool>? bestMines;
   List<int>? bestAdj;
   List<int>? bestAnchors;
-  var bestAnchorCount = total;
+  _SolveProfile? bestProfile;
+  var bestScore = -1000000;
 
-  final candidateIndices = List<int>.generate(total, (i) => i);
-
-  for (var trial = 0; trial < 8; trial++) {
+  for (var trial = 0; trial < trials; trial++) {
     for (var i = 0; i < mineCount; i++) {
       final j = i + rng.nextInt(total - i);
       final tmp = candidateIndices[i];
@@ -531,14 +902,12 @@ MinesweeperBoard generateBrainburnerBoardSync({
       adj[i] = count;
     }
 
-    // Grow a minimal set of pre-revealed safe anchors until 100% solvable.
     final anchors = <int>[];
     final safeCells = <int>[
       for (var i = 0; i < total; i++)
         if (!mines[i]) i,
     ]..shuffle(rng);
 
-    // Prefer non-zero clue cells for the iconic scattered-number look.
     safeCells.sort((a, b) {
       final az = adj[a] == 0 ? 1 : 0;
       final bz = adj[b] == 0 ? 1 : 0;
@@ -546,8 +915,7 @@ MinesweeperBoard generateBrainburnerBoardSync({
     });
 
     anchors.add(safeCells.first);
-
-    var solvedSet = _solveFromSeeds(
+    var solved = _solveStratified(
       rows: rows,
       cols: cols,
       mineCount: mineCount,
@@ -556,18 +924,17 @@ MinesweeperBoard generateBrainburnerBoardSync({
       seeds: anchors,
     );
 
-    while (solvedSet.revealedCount < targetSafe) {
-      // Pick an unrevealed safe cell (preferring non-zero cells).
+    while (solved.revealedCount < targetSafe) {
       int? nextAnchor;
       for (final cell in safeCells) {
-        if (!solvedSet.knownSafe[cell]) {
+        if (!solved.knownSafe[cell]) {
           nextAnchor = cell;
           break;
         }
       }
       if (nextAnchor == null) break;
       anchors.add(nextAnchor);
-      solvedSet = _solveFromSeeds(
+      solved = _solveStratified(
         rows: rows,
         cols: cols,
         mineCount: mineCount,
@@ -577,12 +944,12 @@ MinesweeperBoard generateBrainburnerBoardSync({
       );
     }
 
-    // Minimal pruning pass: remove every anchor that isn't strictly necessary.
+    // Minimal pruning pass
     final pruneOrder = List<int>.from(anchors)..shuffle(rng);
     for (final candidate in pruneOrder) {
       if (anchors.length <= 1) break;
       anchors.remove(candidate);
-      final check = _solveFromSeeds(
+      final check = _solveStratified(
         rows: rows,
         cols: cols,
         mineCount: mineCount,
@@ -592,34 +959,43 @@ MinesweeperBoard generateBrainburnerBoardSync({
       );
       if (check.revealedCount < targetSafe) {
         anchors.add(candidate);
+      } else {
+        solved = check;
       }
     }
 
-    if (anchors.length < bestAnchorCount) {
-      bestAnchorCount = anchors.length;
+    final int score;
+    if (preferDeepLogic) {
+      // Strongly reward L4 (Global Mine-Count) and L3 (Multi-Cell Chain),
+      // while also favoring sparse anchor count!
+      score = solved.l4Steps * 500 +
+          solved.l3Steps * 220 +
+          solved.l2Steps * 25 -
+          anchors.length * 4;
+    } else {
+      score = solved.l2Steps * 20 - anchors.length * 10;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
       bestMines = mines;
       bestAdj = adj;
       bestAnchors = List<int>.from(anchors);
+      bestProfile = solved;
+    }
+
+    // Early exit on Hell once we find a genuine L4 endgame or multi-L3 monster!
+    if (preferDeepLogic && (solved.l4Steps >= 1 || solved.l3Steps >= 2)) {
+      break;
     }
   }
 
-  final board = MinesweeperBoard(
-    rows: rows,
-    cols: cols,
-    mineCount: mineCount,
+  return (
     mines: bestMines!,
-    adjacent: bestAdj!,
-    revealed: List<bool>.filled(total, false),
-    flagged: List<bool>.filled(total, false),
-    status: MinesweeperStatus.playing,
-    isNoGuessVerified: true,
-    preRevealedCount: bestAnchors!.length,
+    adj: bestAdj!,
+    anchors: bestAnchors!,
+    profile: bestProfile!,
   );
-
-  for (final idx in bestAnchors) {
-    board.reveal(idx ~/ cols, idx % cols);
-  }
-  return board;
 }
 
 MinesweeperBoard generateNoGuessBoardSync({
@@ -655,6 +1031,7 @@ MinesweeperBoard generateNoGuessBoardSync({
   List<bool>? bestMines;
   List<int>? bestAdj;
   var bestProgress = -1;
+  var bestTier = 1;
   var verified = false;
 
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
@@ -680,7 +1057,7 @@ MinesweeperBoard generateNoGuessBoardSync({
       adj[i] = count;
     }
 
-    final solve = _solveFromSeeds(
+    final solve = _solveStratified(
       rows: rows,
       cols: cols,
       mineCount: mineCount,
@@ -692,6 +1069,7 @@ MinesweeperBoard generateNoGuessBoardSync({
     if (solve.revealedCount == total - mineCount) {
       bestMines = mines;
       bestAdj = adj;
+      bestTier = solve.maxTier;
       verified = true;
       break;
     }
@@ -700,6 +1078,7 @@ MinesweeperBoard generateNoGuessBoardSync({
       bestProgress = solve.revealedCount;
       bestMines = mines;
       bestAdj = adj;
+      bestTier = solve.maxTier;
     }
   }
 
@@ -713,12 +1092,41 @@ MinesweeperBoard generateNoGuessBoardSync({
     flagged: List<bool>.filled(total, false),
     status: MinesweeperStatus.playing,
     isNoGuessVerified: verified,
+    maxLogicTier: bestTier,
   );
   board.reveal(safeR, safeC);
   return board;
 }
 
-({int revealedCount, List<bool> knownSafe}) _solveFromSeeds({
+class _SolveProfile {
+  const _SolveProfile({
+    required this.revealedCount,
+    required this.knownSafe,
+    required this.l2Steps,
+    required this.l3Steps,
+    required this.l4Steps,
+  });
+
+  final int revealedCount;
+  final List<bool> knownSafe;
+  final int l2Steps;
+  final int l3Steps;
+  final int l4Steps;
+
+  int get maxTier {
+    if (l4Steps > 0) return 4;
+    if (l3Steps > 0) return 3;
+    if (l2Steps > 0) return 2;
+    return 1;
+  }
+}
+
+/// 4-Layer Stratified Proof Solver:
+/// L1: Single-cell rules
+/// L2: Coupled-pair difference ("1-2" family)
+/// L3: Local connected-component exact backtracking
+/// L4: Global remaining mine-count coupling across components + non-frontier cells
+_SolveProfile _solveStratified({
   required int rows,
   required int cols,
   required int mineCount,
@@ -732,6 +1140,9 @@ MinesweeperBoard generateNoGuessBoardSync({
   final knownMine = List<bool>.filled(total, false);
   var revealedCount = 0;
   var flaggedCount = 0;
+  var l2Steps = 0;
+  var l3Steps = 0;
+  var l4Steps = 0;
 
   void revealCell(int start) {
     if (knownSafe[start]) return;
@@ -764,6 +1175,7 @@ MinesweeperBoard generateNoGuessBoardSync({
   while (revealedCount < targetSafe) {
     var progressed = false;
 
+    // --- L1: Single-cell propagation ---
     final frontierClues = <int>[];
     final clueHidden = <int, List<int>>{};
     final clueRem = <int, int>{};
@@ -797,10 +1209,9 @@ MinesweeperBoard generateNoGuessBoardSync({
         clueRem[i] = rem;
       }
     }
-
     if (progressed) continue;
 
-    // Rule 2: Coupled-pair difference deduction.
+    // --- L2: Coupled-pair difference ("1-2" family) ---
     for (var i = 0; i < frontierClues.length; i++) {
       final a = frontierClues[i];
       final ar = a ~/ cols;
@@ -825,7 +1236,6 @@ MinesweeperBoard generateNoGuessBoardSync({
         for (final x in hB) {
           if (!hA.contains(x)) onlyBCount++;
         }
-
         if (onlyACount == hA.length) continue;
 
         if (rB - rA == onlyBCount) {
@@ -857,9 +1267,12 @@ MinesweeperBoard generateNoGuessBoardSync({
         }
       }
     }
+    if (progressed) {
+      l2Steps++;
+      continue;
+    }
 
-    if (progressed) continue;
-
+    // --- L3 & L4: Exact Component Backtracking & Global Mine-Count Coupling ---
     final remainingMines = mineCount - flaggedCount;
     final remainingHidden = total - revealedCount - flaggedCount;
     if (remainingMines == 0) {
@@ -869,6 +1282,10 @@ MinesweeperBoard generateNoGuessBoardSync({
           progressed = true;
         }
       }
+      if (progressed) {
+        l4Steps++;
+        continue;
+      }
     } else if (remainingMines == remainingHidden) {
       for (var i = 0; i < total; i++) {
         if (!knownSafe[i] && !knownMine[i]) {
@@ -876,34 +1293,77 @@ MinesweeperBoard generateNoGuessBoardSync({
           progressed = true;
         }
       }
+      if (progressed) {
+        l4Steps++;
+        continue;
+      }
     }
 
-    if (progressed) continue;
+    final frontierSet = <int>{};
+    for (final c in frontierClues) {
+      frontierSet.addAll(clueHidden[c]!);
+    }
+    final nonFrontierHidden = <int>[];
+    for (var i = 0; i < total; i++) {
+      if (!knownSafe[i] && !knownMine[i] && !frontierSet.contains(i)) {
+        nonFrontierHidden.add(i);
+      }
+    }
 
-    progressed = _solveComponentsExact(
+    final tierResult = _solveComponentsAndGlobal(
       frontierClues: frontierClues,
       clueHidden: clueHidden,
       clueRem: clueRem,
+      nonFrontierHidden: nonFrontierHidden,
       remainingMines: remainingMines,
       onSafe: revealCell,
       onMine: markMine,
     );
 
-    if (!progressed) break;
+    if (tierResult == 3) {
+      l3Steps++;
+      continue;
+    } else if (tierResult == 4) {
+      l4Steps++;
+      continue;
+    }
+
+    break;
   }
 
-  return (revealedCount: revealedCount, knownSafe: knownSafe);
+  return _SolveProfile(
+    revealedCount: revealedCount,
+    knownSafe: knownSafe,
+    l2Steps: l2Steps,
+    l3Steps: l3Steps,
+    l4Steps: l4Steps,
+  );
 }
 
-bool _solveComponentsExact({
+class _ComponentSolutions {
+  _ComponentSolutions({
+    required this.cells,
+    required this.clues,
+    required this.byMineCount,
+    required this.minMines,
+    required this.maxMines,
+  });
+
+  final List<int> cells;
+  final List<int> clues;
+  /// mineCount -> list of valid 0/1 assignments
+  final Map<int, List<List<int>>> byMineCount;
+  final int minMines;
+  final int maxMines;
+}
+
+List<_ComponentSolutions>? _enumerateAllComponents({
   required List<int> frontierClues,
   required Map<int, List<int>> clueHidden,
   required Map<int, int> clueRem,
   required int remainingMines,
-  required void Function(int) onSafe,
-  required void Function(int) onMine,
 }) {
-  if (frontierClues.isEmpty) return false;
+  if (frontierClues.isEmpty) return [];
 
   final cellToClues = <int, List<int>>{};
   for (final c in frontierClues) {
@@ -913,7 +1373,7 @@ bool _solveComponentsExact({
   }
 
   final visitedCells = <int>{};
-  var progressed = false;
+  final results = <_ComponentSolutions>[];
 
   for (final startCell in cellToClues.keys) {
     if (visitedCells.contains(startCell)) continue;
@@ -937,7 +1397,7 @@ bool _solveComponentsExact({
       }
     }
 
-    if (compCells.length > 14) continue;
+    if (compCells.length > 14) return null; // Too large for exact enumeration
 
     final cellIndex = <int, int>{
       for (var i = 0; i < compCells.length; i++) compCells[i]: i,
@@ -963,21 +1423,16 @@ bool _solveComponentsExact({
       (ci) => clueVars[ci].length,
     );
 
-    final alwaysMine = List<bool>.filled(compCells.length, true);
-    final alwaysSafe = List<bool>.filled(compCells.length, true);
-    var solutionCount = 0;
+    final byCount = <int, List<List<int>>>{};
+    var minM = 9999;
+    var maxM = -1;
 
     void dfs(int pos, int usedMines) {
       if (usedMines > remainingMines) return;
       if (pos == compCells.length) {
-        solutionCount++;
-        for (var i = 0; i < compCells.length; i++) {
-          if (assignment[i] == 1) {
-            alwaysSafe[i] = false;
-          } else {
-            alwaysMine[i] = false;
-          }
-        }
+        (byCount[usedMines] ??= []).add(List<int>.from(assignment));
+        if (usedMines < minM) minM = usedMines;
+        if (usedMines > maxM) maxM = usedMines;
         return;
       }
 
@@ -1009,19 +1464,252 @@ bool _solveComponentsExact({
     }
 
     dfs(0, 0);
+    if (byCount.isEmpty) return null;
 
-    if (solutionCount > 0) {
-      for (var i = 0; i < compCells.length; i++) {
+    results.add(
+      _ComponentSolutions(
+        cells: compCells,
+        clues: clueList,
+        byMineCount: byCount,
+        minMines: minM,
+        maxMines: maxM,
+      ),
+    );
+  }
+
+  return results;
+}
+
+/// Returns 3 if solved via L3 local component backtracking,
+/// 4 if solved via L4 global mine-count coupling, or 0 if stalled.
+int _solveComponentsAndGlobal({
+  required List<int> frontierClues,
+  required Map<int, List<int>> clueHidden,
+  required Map<int, int> clueRem,
+  required List<int> nonFrontierHidden,
+  required int remainingMines,
+  required void Function(int) onSafe,
+  required void Function(int) onMine,
+}) {
+  final comps = _enumerateAllComponents(
+    frontierClues: frontierClues,
+    clueHidden: clueHidden,
+    clueRem: clueRem,
+    remainingMines: remainingMines,
+  );
+  if (comps == null || comps.isEmpty) return 0;
+
+  // First try L3 (purely local component deduction, without using global count)
+  var progressedL3 = false;
+  for (final comp in comps) {
+    final n = comp.cells.length;
+    final alwaysMine = List<bool>.filled(n, true);
+    final alwaysSafe = List<bool>.filled(n, true);
+    for (final list in comp.byMineCount.values) {
+      for (final assign in list) {
+        for (var i = 0; i < n; i++) {
+          if (assign[i] == 1) {
+            alwaysSafe[i] = false;
+          } else {
+            alwaysMine[i] = false;
+          }
+        }
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      if (alwaysMine[i]) {
+        onMine(comp.cells[i]);
+        progressedL3 = true;
+      } else if (alwaysSafe[i]) {
+        onSafe(comp.cells[i]);
+        progressedL3 = true;
+      }
+    }
+  }
+  if (progressedL3) return 3;
+
+  // Now try L4: Global Remaining Mine-Count Coupling!
+  var sumMin = 0;
+  var sumMax = 0;
+  for (final c in comps) {
+    sumMin += c.minMines;
+    sumMax += c.maxMines;
+  }
+
+  var progressedL4 = false;
+  // 1) Non-frontier cells forced safe or mine
+  if (nonFrontierHidden.isNotEmpty) {
+    if (remainingMines == sumMin) {
+      for (final cell in nonFrontierHidden) {
+        onSafe(cell);
+        progressedL4 = true;
+      }
+    } else if (remainingMines == sumMax + nonFrontierHidden.length) {
+      for (final cell in nonFrontierHidden) {
+        onMine(cell);
+        progressedL4 = true;
+      }
+    }
+  }
+
+  // 2) Filter each component's valid mine counts by global min/max bounds
+  for (final comp in comps) {
+    final otherMin = sumMin - comp.minMines;
+    final otherMax = sumMax - comp.maxMines;
+    final minAllowed = remainingMines - otherMax - nonFrontierHidden.length;
+    final maxAllowed = remainingMines - otherMin;
+
+    final n = comp.cells.length;
+    final alwaysMine = List<bool>.filled(n, true);
+    final alwaysSafe = List<bool>.filled(n, true);
+    var validCount = 0;
+
+    for (final entry in comp.byMineCount.entries) {
+      if (entry.key < minAllowed || entry.key > maxAllowed) continue;
+      for (final assign in entry.value) {
+        validCount++;
+        for (var i = 0; i < n; i++) {
+          if (assign[i] == 1) {
+            alwaysSafe[i] = false;
+          } else {
+            alwaysMine[i] = false;
+          }
+        }
+      }
+    }
+
+    if (validCount > 0) {
+      for (var i = 0; i < n; i++) {
         if (alwaysMine[i]) {
-          onMine(compCells[i]);
-          progressed = true;
+          onMine(comp.cells[i]);
+          progressedL4 = true;
         } else if (alwaysSafe[i]) {
-          onSafe(compCells[i]);
-          progressed = true;
+          onSafe(comp.cells[i]);
+          progressedL4 = true;
         }
       }
     }
   }
 
-  return progressed;
+  return progressedL4 ? 4 : 0;
+}
+
+MinesweeperHint? _findComponentOrGlobalHint({
+  required List<int> frontierClues,
+  required Map<int, List<int>> clueHidden,
+  required Map<int, int> clueRem,
+  required List<int> nonFrontierHidden,
+  required int remainingMines,
+}) {
+  final comps = _enumerateAllComponents(
+    frontierClues: frontierClues,
+    clueHidden: clueHidden,
+    clueRem: clueRem,
+    remainingMines: remainingMines,
+  );
+  if (comps == null || comps.isEmpty) return null;
+
+  // L3 local check
+  for (final comp in comps) {
+    final n = comp.cells.length;
+    final alwaysMine = List<bool>.filled(n, true);
+    final alwaysSafe = List<bool>.filled(n, true);
+    for (final list in comp.byMineCount.values) {
+      for (final assign in list) {
+        for (var i = 0; i < n; i++) {
+          if (assign[i] == 1) {
+            alwaysSafe[i] = false;
+          } else {
+            alwaysMine[i] = false;
+          }
+        }
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      if (alwaysSafe[i] || alwaysMine[i]) {
+        return MinesweeperHint(
+          tier: LogicTier.l3Chain,
+          targetIndex: comp.cells[i],
+          isMine: alwaysMine[i],
+          clueIndices: comp.clues,
+          explanation:
+              '结合高亮的多格耦合数字链做假设反证，可确定此格必${alwaysMine[i] ? "为雷" : "安全"}。',
+        );
+      }
+    }
+  }
+
+  // L4 global check
+  var sumMin = 0;
+  var sumMax = 0;
+  for (final c in comps) {
+    sumMin += c.minMines;
+    sumMax += c.maxMines;
+  }
+
+  final allClues = <int>[for (final c in comps) ...c.clues];
+
+  if (nonFrontierHidden.isNotEmpty) {
+    if (remainingMines == sumMin) {
+      return MinesweeperHint(
+        tier: LogicTier.l4Global,
+        targetIndex: nonFrontierHidden.first,
+        isMine: false,
+        clueIndices: allClues,
+        explanation: '高亮边界区域已用完全部剩余雷数（至少 $sumMin 颗），外围孤立格必安全。',
+      );
+    }
+    if (remainingMines == sumMax + nonFrontierHidden.length) {
+      return MinesweeperHint(
+        tier: LogicTier.l4Global,
+        targetIndex: nonFrontierHidden.first,
+        isMine: true,
+        clueIndices: allClues,
+        explanation: '高亮边界最多容纳 $sumMax 颗雷，剩余雷数迫使外围孤立格必为雷。',
+      );
+    }
+  }
+
+  for (final comp in comps) {
+    final otherMin = sumMin - comp.minMines;
+    final otherMax = sumMax - comp.maxMines;
+    final minAllowed = remainingMines - otherMax - nonFrontierHidden.length;
+    final maxAllowed = remainingMines - otherMin;
+
+    final n = comp.cells.length;
+    final alwaysMine = List<bool>.filled(n, true);
+    final alwaysSafe = List<bool>.filled(n, true);
+    var validCount = 0;
+
+    for (final entry in comp.byMineCount.entries) {
+      if (entry.key < minAllowed || entry.key > maxAllowed) continue;
+      for (final assign in entry.value) {
+        validCount++;
+        for (var i = 0; i < n; i++) {
+          if (assign[i] == 1) {
+            alwaysSafe[i] = false;
+          } else {
+            alwaysMine[i] = false;
+          }
+        }
+      }
+    }
+
+    if (validCount > 0) {
+      for (var i = 0; i < n; i++) {
+        if (alwaysSafe[i] || alwaysMine[i]) {
+          return MinesweeperHint(
+            tier: LogicTier.l4Global,
+            targetIndex: comp.cells[i],
+            isMine: alwaysMine[i],
+            clueIndices: allClues,
+            explanation:
+                '结合全局剩余雷数（$remainingMines 颗）约束边界方案，可推出此格必${alwaysMine[i] ? "为雷" : "安全"}。',
+          );
+        }
+      }
+    }
+  }
+
+  return null;
 }

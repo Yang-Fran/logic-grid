@@ -23,24 +23,23 @@ void main() {
     await CurrencyService.instance.init();
   });
 
-  test('CurrencyService persists starter balance, awards, and spends safely',
+  test('CurrencyService persists small starter balance, awards, and spends',
       () async {
-    expect(CurrencyService.instance.balance, CurrencyService.starterBalance);
-    expect(CurrencyService.rewardForPuzzle(tier: 3, isNewBest: true), 30);
+    expect(CurrencyService.instance.balance, 10);
+    expect(CurrencyService.rewardForPuzzle(tier: 3, isNewBest: true), 4);
 
-    await CurrencyService.instance.award(15);
-    expect(CurrencyService.instance.balance, 45);
+    await CurrencyService.instance.award(3);
+    expect(CurrencyService.instance.balance, 13);
 
-    expect(await CurrencyService.instance.spend(10), isTrue);
-    expect(CurrencyService.instance.balance, 35);
+    expect(await CurrencyService.instance.spend(2), isTrue);
+    expect(CurrencyService.instance.balance, 11);
 
-    expect(await CurrencyService.instance.spend(100), isFalse);
-    expect(CurrencyService.instance.balance, 35);
+    expect(await CurrencyService.instance.spend(50), isFalse);
+    expect(CurrencyService.instance.balance, 11);
   });
 
   group('Core Logic & Arcade Engines', () {
-    test('Minesweeper classic + brainburner generate verified no-guess boards',
-        () {
+    test('Minesweeper classic, brainburner, hell, and logical hints work', () {
       final classic = generateNoGuessBoardSync(
         config: MinesweeperConfig.beginner,
         safeR: 4,
@@ -48,13 +47,27 @@ void main() {
         seed: 42,
       );
       expect(classic.isNoGuessVerified, isTrue);
+      final hint = findLogicalHint(classic);
+      expect(hint, isNotNull);
+      expect(hint!.hasConflict, isFalse);
 
       final brain = generateBrainburnerBoardSync(
         config: MinesweeperConfig.brainPortrait,
         seed: 99,
       );
       expect(brain.isNoGuessVerified, isTrue);
-      expect(brain.mineCount, 50);
+      expect(brain.mineCount, 48);
+
+      final hell = generateHellBoardSync(
+        config: MinesweeperConfig.hell6x6,
+        seed: 77,
+      );
+      expect(hell.isNoGuessVerified, isTrue);
+      expect(hell.rows, 6);
+      expect(hell.cols, 6);
+      expect(hell.mineCount, 14);
+      final hellHint = findLogicalHint(hell);
+      expect(hellHint, isNotNull);
     });
 
     test('Nonogram + Slitherlink + Untangle engines work cleanly', () {
