@@ -52,8 +52,8 @@ Future<void> showNonogramGuideSheet(BuildContext context) {
                                 const SizedBox(height: 2),
                                 Text(
                                   showCode
-                                      ? 'O(L·K) 前后缀 DP 求解器与三档出题策略'
-                                      : '轻松 / 标准 / 深度 · 100% 唯一解纯逻辑',
+                                      ? 'O(L·K) 前后缀 DP 求解器与两档出题策略'
+                                      : '经典 / 残局 · 100% 唯一解纯逻辑',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: cs.onSurfaceVariant,
@@ -157,9 +157,9 @@ List<Widget> _buildGuideContent(BuildContext context) {
     ),
     Divider(height: 24, color: cs.outlineVariant),
     _GuideBlock(
-      tag: 'L3 · 假设反证（深度模式）',
-      title: '小盘碎块卡住时的终极武器',
-      body: '深度模式专挑小盘碎片局：单看每一行都推不动时，不妨假设某个关键格涂黑，顺着行列推两步若出现红框矛盾，则该格必定留空(×)。',
+      tag: 'L3 · 假设反证（残局模式）',
+      title: '小盘残局卡住时的终极武器',
+      body: '残局模式专挑 5×5 / 6×6 / 8×8 小盘硬核题：单看每一行都推不动时，不妨假设某个关键格涂黑，顺着行列推两步若出现矛盾，则该格必定留空(×)。',
     ),
     Divider(height: 24, color: cs.outlineVariant),
     _GuideBlock(
@@ -182,11 +182,10 @@ List<Widget> _buildCodeContent(BuildContext context) {
     ),
     Divider(height: 24, color: cs.outlineVariant),
     const _GuideBlock(
-      tag: '02 · 三档难度量化与筛选',
-      title: '轻松 / 标准 / 深度 的算法差异',
-      body: '• 轻松：偏高填充率，要求首轮单行重叠即能推开 ≥28% 盘面，1–4 轮内流畅解完。\n'
-          '• 标准：中等碎块密度，筛选首轮直推占比低、需多轮行列交错传播（≥3 轮）的纯线逻辑盘面。\n'
-          '• 深度：低密碎块小盘，引入 1 步假设反证求解器（L3），优先挑选纯单行 DP 会卡住、必须用反证突破的 100% 唯一解局面。',
+      tag: '02 · 两档变体量化与筛选',
+      title: '经典 / 残局 的算法差异',
+      body: '• 经典：空间聚类去噪 + 严格限制全满行 ≤ 1、填充率 34%–72%，要求开局有 2–5 条带明显重叠的突破口行/列，全程纯单线逻辑无猜。\n'
+          '• 残局：5×5 / 6×6 / 8×8 极小盘，零全满行、极低开局重叠，优先筛选必须靠深层紧约束推演或假设反证（L3）才能解开的 100% 唯一解局面。',
     ),
     Divider(height: 24, color: cs.outlineVariant),
     const _GuideBlock(

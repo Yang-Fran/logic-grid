@@ -304,10 +304,13 @@ class _NonogramScreenState extends State<NonogramScreen> {
         isPerfect: !_usedUndo,
       );
       final tier = switch (_config.variant) {
-        NonogramVariant.deep => _config.rows >= 10 ? 4 : 3,
-        NonogramVariant.standard =>
-          _config.rows * _config.cols >= 100 ? 3 : 2,
-        NonogramVariant.casual => 1,
+        NonogramVariant.endgame => _config.rows >= 8 ? 4 : 3,
+        NonogramVariant.classic =>
+          _config.rows * _config.cols >= 100
+              ? 3
+              : _config.rows * _config.cols >= 64
+                  ? 2
+                  : 1,
       };
       final earned = CurrencyService.rewardForPuzzle(
         tier: tier,
@@ -456,9 +459,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
   }
 
   String get _screenTitle => switch (_config.variant) {
-        NonogramVariant.casual => '数织 · 轻松',
-        NonogramVariant.standard => '数织',
-        NonogramVariant.deep => '数织 · 深度',
+        NonogramVariant.classic => '数织',
+        NonogramVariant.endgame => '数织 · 残局',
       };
 
   @override
@@ -749,8 +751,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              _config.variant == NonogramVariant.deep
-                                  ? '正在构造深度唯一解数织…'
+                              _config.variant == NonogramVariant.endgame
+                                  ? '正在构造残局唯一解数织…'
                                   : '正在生成唯一解数织…',
                             ),
                           ],

@@ -15,7 +15,7 @@ class NonogramHubScreen extends StatefulWidget {
 }
 
 class _NonogramHubScreenState extends State<NonogramHubScreen> {
-  NonogramVariant _variant = NonogramVariant.standard;
+  NonogramVariant _variant = NonogramVariant.classic;
 
   Future<void> _openPlay(NonogramScreen screen) async {
     await Navigator.of(context).push(
@@ -335,8 +335,8 @@ class _CustomNonogramDialogState extends State<_CustomNonogramDialog> {
   @override
   void initState() {
     super.initState();
-    _rows = widget.variant == NonogramVariant.casual ? 6 : 10;
-    _cols = widget.variant == NonogramVariant.casual ? 6 : 10;
+    _rows = widget.variant == NonogramVariant.endgame ? 6 : 10;
+    _cols = widget.variant == NonogramVariant.endgame ? 6 : 10;
     _rowsCtrl = TextEditingController(text: '$_rows');
     _colsCtrl = TextEditingController(text: '$_cols');
   }

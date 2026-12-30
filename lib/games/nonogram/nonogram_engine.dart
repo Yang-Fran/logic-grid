@@ -2,9 +2,8 @@ import 'dart:isolate';
 import 'dart:math';
 
 enum NonogramVariant {
-  casual('轻松', '小盘轻推，单行重叠即可流畅推进'),
-  standard('标准', '多轮行列交错，纯单行逻辑无猜'),
-  deep('深度', '小盘高难残局，步步考验深层推理');
+  classic('经典', '纯单线逻辑推演，开局有清晰突破口'),
+  endgame('残局', '小盘硬核残局，考验深层推演与假设反证');
 
   const NonogramVariant(this.label, this.description);
 
@@ -61,7 +60,7 @@ class NonogramConfig {
     required this.label,
     required this.rows,
     required this.cols,
-    this.variant = NonogramVariant.standard,
+    this.variant = NonogramVariant.classic,
     this.isCustom = false,
   });
 
@@ -72,102 +71,87 @@ class NonogramConfig {
   final NonogramVariant variant;
   final bool isCustom;
 
-  // Casual presets (3 compact, breezy boards)
+  // Classic presets (phone golden sizes, pure single-line logic)
   static const size5 = NonogramConfig(
     id: '5x5',
     label: '热身',
     rows: 5,
     cols: 5,
-    variant: NonogramVariant.casual,
+    variant: NonogramVariant.classic,
   );
-  static const size6 = NonogramConfig(
-    id: '6x6',
-    label: '轻巧',
-    rows: 6,
-    cols: 6,
-    variant: NonogramVariant.casual,
-  );
-  static const size7 = NonogramConfig(
-    id: '7x7',
-    label: '小品',
-    rows: 7,
-    cols: 7,
-    variant: NonogramVariant.casual,
-  );
-
-  // Standard presets (phone golden sizes, multi-round pure line logic)
   static const size8 = NonogramConfig(
     id: '8x8',
     label: '经典',
     rows: 8,
     cols: 8,
-    variant: NonogramVariant.standard,
+    variant: NonogramVariant.classic,
   );
   static const size10 = NonogramConfig(
     id: '10x10',
     label: '标准',
     rows: 10,
     cols: 10,
-    variant: NonogramVariant.standard,
+    variant: NonogramVariant.classic,
   );
   static const portrait12x8 = NonogramConfig(
     id: '12x8',
     label: '竖屏',
     rows: 12,
     cols: 8,
-    variant: NonogramVariant.standard,
+    variant: NonogramVariant.classic,
   );
   static const portrait12x10 = NonogramConfig(
     id: '12x10',
     label: '竖屏进阶',
     rows: 12,
     cols: 10,
-    variant: NonogramVariant.standard,
+    variant: NonogramVariant.classic,
   );
 
-  // Deep presets (ultra-compact 5x5–7x7 boards where humans can actually trace
-  // tight-slack squeezing and short L3 contradictions!)
-  static const deep5x5 = NonogramConfig(
-    id: 'deep_5x5',
-    label: '5×5 深度',
+  // Endgame presets (compact 5x5 / 6x6 / 8x8 boards requiring deep deduction or L3 lookahead)
+  static const endgame5x5 = NonogramConfig(
+    id: 'endgame_5x5',
+    label: '5×5 残局',
     rows: 5,
     cols: 5,
-    variant: NonogramVariant.deep,
+    variant: NonogramVariant.endgame,
   );
-  static const deep6x6 = NonogramConfig(
-    id: 'deep_6x6',
-    label: '6×6 深度',
+  static const endgame6x6 = NonogramConfig(
+    id: 'endgame_6x6',
+    label: '6×6 残局',
     rows: 6,
     cols: 6,
-    variant: NonogramVariant.deep,
+    variant: NonogramVariant.endgame,
   );
-  static const deep7x7 = NonogramConfig(
-    id: 'deep_7x7',
-    label: '7×7 深度',
-    rows: 7,
-    cols: 7,
-    variant: NonogramVariant.deep,
+  static const endgame8x8 = NonogramConfig(
+    id: 'endgame_8x8',
+    label: '8×8 残局',
+    rows: 8,
+    cols: 8,
+    variant: NonogramVariant.endgame,
   );
 
-  static const casualPresets = <NonogramConfig>[size5, size6, size7];
-  static const standardPresets = <NonogramConfig>[
+  static const classicPresets = <NonogramConfig>[
+    size5,
     size8,
     size10,
     portrait12x8,
     portrait12x10,
   ];
-  static const deepPresets = <NonogramConfig>[deep5x5, deep6x6, deep7x7];
+  static const endgamePresets = <NonogramConfig>[
+    endgame5x5,
+    endgame6x6,
+    endgame8x8,
+  ];
 
   static List<NonogramConfig> presetsFor(NonogramVariant v) => switch (v) {
-        NonogramVariant.casual => casualPresets,
-        NonogramVariant.standard => standardPresets,
-        NonogramVariant.deep => deepPresets,
+        NonogramVariant.classic => classicPresets,
+        NonogramVariant.endgame => endgamePresets,
       };
 
   static const allPresets = <NonogramConfig>[
-    ...casualPresets,
-    ...standardPresets,
-    ...deepPresets,
+    ...classicPresets,
+    ...endgamePresets,
   ];
 
   static List<NonogramConfig> get presets => allPresets;
@@ -175,14 +159,13 @@ class NonogramConfig {
   factory NonogramConfig.custom({
     required int rows,
     required int cols,
-    NonogramVariant variant = NonogramVariant.standard,
+    NonogramVariant variant = NonogramVariant.classic,
   }) {
     final r = rows.clamp(5, 15);
     final c = cols.clamp(5, 15);
     final prefix = switch (variant) {
-      NonogramVariant.casual => '轻松自定义',
-      NonogramVariant.standard => '自定义',
-      NonogramVariant.deep => '深度自定义',
+      NonogramVariant.classic => '经典自定义',
+      NonogramVariant.endgame => '残局自定义',
     };
     return NonogramConfig(
       id: 'custom_${variant.name}_${r}x$c',
@@ -209,10 +192,12 @@ class NonogramConfig {
       };
 
   factory NonogramConfig.fromJson(Map<String, dynamic> json) {
-    final vName = (json['variant'] as String?) ?? 'standard';
+    final vName = (json['variant'] as String?) ?? 'classic';
     final variant = NonogramVariant.values.firstWhere(
       (v) => v.name == vName,
-      orElse: () => NonogramVariant.standard,
+      orElse: () => vName == 'deep'
+          ? NonogramVariant.endgame
+          : NonogramVariant.classic,
     );
     return NonogramConfig(
       id: json['id'] as String,
@@ -1033,20 +1018,26 @@ class _HumanMetrics {
   const _HumanMetrics({
     required this.avgRuns,
     required this.simpleOverlapRatio,
+    required this.overlapLines,
+    required this.fullLines,
     required this.highMemoryLines,
     required this.tightZeroOverlapLines,
   });
 
   final double avgRuns;
   final double simpleOverlapRatio;
+  final int overlapLines;
+  final int fullLines;
   final int highMemoryLines;
   final int tightZeroOverlapLines;
 }
 
 /// Evaluates human-perceived difficulty of a Nonogram:
-/// - [simpleOverlapRatio]: cells immediately locked by simple-box overlap
-///   `sum(max(0, c_i - slack))` (e.g., [7] on width 10 locks 4; [1,1,1,1,1] locks 0!).
-/// - [highMemoryLines]: lines with >=4 runs or >=3 singleton-only runs (working-memory tax).
+/// - [overlapLines]: lines with partial/full simple-box overlap (`c_i > slack`),
+///   giving clean opening footholds (e.g. [7] in 10, [5, 2] in 10).
+/// - [fullLines]: lines that are 100% filled (must be strictly capped so
+///   degenerate all-black grids can never pass!).
+/// - [highMemoryLines]: lines with >=4 runs or >=3 singleton-only runs.
 /// - [tightZeroOverlapLines]: tight lines (slack <= 2) with zero simple overlap.
 _HumanMetrics _computeHumanMetrics({
   required int rows,
@@ -1056,6 +1047,8 @@ _HumanMetrics _computeHumanMetrics({
 }) {
   var runSum = 0;
   var overlapCells = 0;
+  var overlapLines = 0;
+  var fullLines = 0;
   var highMem = 0;
   var tightZero = 0;
 
@@ -1071,6 +1064,9 @@ _HumanMetrics _computeHumanMetrics({
       blockSum += c;
       if (c > 1) allOnes = false;
     }
+    if (k == 1 && blockSum == len) {
+      fullLines++;
+    }
     final minSpan = blockSum + (k - 1);
     final slack = len - minSpan;
 
@@ -1079,6 +1075,9 @@ _HumanMetrics _computeHumanMetrics({
       if (c > slack) lineOverlap += (c - slack);
     }
     overlapCells += lineOverlap;
+    if (lineOverlap > 0) {
+      overlapLines++;
+    }
 
     if (k >= 4 || (k >= 3 && allOnes)) {
       highMem++;
@@ -1098,6 +1097,8 @@ _HumanMetrics _computeHumanMetrics({
   return _HumanMetrics(
     avgRuns: runSum / (rows + cols),
     simpleOverlapRatio: overlapCells / (rows * cols),
+    overlapLines: overlapLines,
+    fullLines: fullLines,
     highMemoryLines: highMem,
     tightZeroOverlapLines: tightZero,
   );
@@ -1116,41 +1117,31 @@ NonogramPuzzle generateNonogramSync(
   var bestScore = -1e9;
 
   final maxAttempts = switch (config.variant) {
-    NonogramVariant.casual => 70,
-    NonogramVariant.standard => 130,
-    NonogramVariant.deep => 200,
+    NonogramVariant.classic => 140,
+    NonogramVariant.endgame => 240,
   };
 
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
     final density = switch (config.variant) {
-      NonogramVariant.casual => 0.56 + rng.nextDouble() * 0.14,
-      NonogramVariant.standard => 0.50 + rng.nextDouble() * 0.14,
-      NonogramVariant.deep => 0.40 + rng.nextDouble() * 0.12,
+      NonogramVariant.classic => 0.48 + rng.nextDouble() * 0.14,
+      NonogramVariant.endgame => 0.38 + rng.nextDouble() * 0.14,
     };
 
-    final grid = switch (config.variant) {
-      NonogramVariant.casual => _generateClusteredGrid(
-          rows: rows,
-          cols: cols,
-          targetDensity: density,
-          smoothingPasses: 2,
-          rng: rng,
-        ),
-      NonogramVariant.standard => _generateClusteredGrid(
-          rows: rows,
-          cols: cols,
-          targetDensity: density,
-          smoothingPasses: 1,
-          rng: rng,
-        ),
-      NonogramVariant.deep => _generateClusteredGrid(
-          rows: rows,
-          cols: cols,
-          targetDensity: density,
-          smoothingPasses: 0,
-          rng: rng,
-        ),
-    };
+    final grid = _generateClusteredGrid(
+      rows: rows,
+      cols: cols,
+      targetDensity: density,
+      smoothingPasses: config.variant == NonogramVariant.classic ? 1 : 0,
+      rng: rng,
+    );
+
+    // Hard density sanity guard: reject degenerate nearly-full or nearly-empty boards!
+    var filledCount = 0;
+    for (final v in grid) {
+      if (v) filledCount++;
+    }
+    final fillRatio = filledCount / total;
+    if (fillRatio < 0.34 || fillRatio > 0.72) continue;
 
     final rowClues = <List<int>>[
       for (var r = 0; r < rows; r++)
@@ -1161,22 +1152,26 @@ NonogramPuzzle generateNonogramSync(
         _extractRuns(rows, (r) => grid[r * cols + c]),
     ];
 
-    final report = _evaluatePuzzle(
-      rows: rows,
-      cols: cols,
-      rowClues: rowClues,
-      colClues: colClues,
-      allowLookahead: config.variant == NonogramVariant.deep,
-    );
-
-    if (!report.isComplete) continue;
-
     final human = _computeHumanMetrics(
       rows: rows,
       cols: cols,
       rowClues: rowClues,
       colClues: colClues,
     );
+
+    // Hard full-line cap: never allow walls of 100%-filled lines!
+    final maxFull = config.variant == NonogramVariant.endgame ? 0 : 1;
+    if (human.fullLines > maxFull) continue;
+
+    final report = _evaluatePuzzle(
+      rows: rows,
+      cols: cols,
+      rowClues: rowClues,
+      colClues: colClues,
+      allowLookahead: config.variant == NonogramVariant.endgame,
+    );
+
+    if (!report.isComplete) continue;
 
     final puzzle = NonogramPuzzle(
       rows: rows,
@@ -1189,48 +1184,43 @@ NonogramPuzzle generateNonogramSync(
       solveRounds: report.rounds,
     );
 
-    // Score candidate against human-perception metrics (simpleOverlap + working memory)
     final double score;
     switch (config.variant) {
-      case NonogramVariant.casual:
-        // Long coherent bars: high simple-box overlap, zero fragmented sandstorm lines
-        score = human.simpleOverlapRatio * 90 -
-            human.highMemoryLines * 40 -
-            human.avgRuns * 18 -
-            (report.rounds - 2).abs() * 6;
-        if (human.highMemoryLines == 0 &&
-            human.simpleOverlapRatio >= 0.35 &&
-            human.avgRuns <= 1.85 &&
-            report.rounds <= 3) {
-          return puzzle;
-        }
-      case NonogramVariant.standard:
-        // Human-pleasant standard: clear long-bar foothold (simpleOverlap >= 0.16),
-        // zero high-memory sandstorm lines, and 2-5 crisp cross-propagation rounds
-        final overlapPenalty = (human.simpleOverlapRatio - 0.30).abs() * 60;
-        final roundPenalty = (report.rounds - 3.5).abs() * 8;
-        final fragPenalty = max(0.0, human.avgRuns - 2.15) * 30;
+      case NonogramVariant.classic:
+        // Classic: 2–5 opening overlap lines (scaled slightly for 5x5),
+        // <= 1 full line, zero high-memory sandstorm lines, >= 2 cross-line rounds.
+        final minOverlap = total <= 25 ? 2 : 2;
+        final maxOverlap = total <= 25 ? 4 : 5;
+        final overlapDist = human.overlapLines < minOverlap
+            ? (minOverlap - human.overlapLines) * 18.0
+            : (human.overlapLines > maxOverlap
+                ? (human.overlapLines - maxOverlap) * 14.0
+                : 0.0);
+        final roundPenalty = (report.rounds - 3.5).abs() * 7.0;
+        final fragPenalty = max(0.0, human.avgRuns - 2.15) * 28.0;
         score = 100 -
-            overlapPenalty -
+            overlapDist -
             roundPenalty -
             fragPenalty -
-            human.highMemoryLines * 35;
-        if (human.highMemoryLines == 0 &&
-            human.simpleOverlapRatio >= 0.16 &&
+            human.highMemoryLines * 35.0 -
+            human.fullLines * 10.0;
+        if (human.overlapLines >= minOverlap &&
+            human.overlapLines <= maxOverlap &&
+            human.highMemoryLines == 0 &&
             human.avgRuns <= 2.2 &&
             report.rounds >= 2 &&
             report.rounds <= 5) {
           return puzzle;
         }
-      case NonogramVariant.deep:
-        // Ultra-compact hard puzzles: low simple-box freebies, tight-slack squeezing,
-        // and L3 contradiction when available on 5x5–7x7
-        final l3Bonus = report.maxLogicTier >= 3 ? 60.0 : 0.0;
+      case NonogramVariant.endgame:
+        // Endgame: small hard board (5x5 / 6x6 / 8x8), zero full lines,
+        // minimal freebie overlap, strongly prefers L3 lookahead or deep L2 squeezing.
+        final l3Bonus = report.maxLogicTier >= 3 ? 80.0 : 0.0;
         score = l3Bonus +
-            report.rounds * 14 +
-            human.tightZeroOverlapLines * 10 -
-            human.simpleOverlapRatio * 80;
-        if (report.maxLogicTier >= 3 && human.simpleOverlapRatio <= 0.12) {
+            report.rounds * 15.0 +
+            human.tightZeroOverlapLines * 12.0 -
+            human.overlapLines * 18.0;
+        if (report.maxLogicTier >= 3 && human.overlapLines <= 1) {
           return puzzle;
         }
     }
