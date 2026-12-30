@@ -31,8 +31,9 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   late SlitherlinkConfig _config;
   SlitherlinkGameState? _game;
   bool _generating = true;
-  SlitherTool _tool = SlitherTool.line;
+  late SlitherTool _tool;
   bool _usedUndo = false;
+  bool _winRecorded = false;
 
   Timer? _clockTimer;
   int _elapsedSeconds = 0;
@@ -45,6 +46,8 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   @override
   void initState() {
     super.initState();
+    final savedMode = StorageService.instance.loadSlitherInputMode();
+    _tool = savedMode == 'cross' ? SlitherTool.cross : SlitherTool.line;
     if (widget.resumeSaved && _tryRestoreSave()) {
       _generating = false;
       if (_game != null && !_game!.isWon) _startClock();
@@ -102,6 +105,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
       _generating = true;
       _elapsedSeconds = 0;
       _usedUndo = false;
+      _winRecorded = false;
     });
 
     final puzzle = await generateSlitherlinkAsync(config);
@@ -223,6 +227,8 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     if (!wasWon && game.isWon) {
       HapticService.medium();
       _clockTimer?.cancel();
+      if (_winRecorded) return;
+      _winRecorded = true;
       final outcome = await StorageService.instance.recordWin(
         _config.recordKey,
         _elapsedSeconds,
@@ -240,7 +246,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
       await showVictoryDialog(
         context,
         gameTitle: '数回',
-        difficultyLabel: '${_config.label} ${_config.sizeText}',
+        difficultyLabel: _config.displayBadge,
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
         extraMetricLabel: '评价',
@@ -260,45 +266,6 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     setState(() {});
   }
 
-  void _openGuideSheet() {
-    showGameGuideSheet(
-      context,
-      code: '04 · SLITHERLINK',
-      title: '数回',
-      subtitle: '规则、沿边磁吸划动操作与经典定式',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '沿点阵边缘画一条唯一且不交叉、不分叉的闭合回路。每个格子内的数字（0–3）表示该格四周恰好有多少条边属于回路。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '磁吸沿边划动 + 首边锁态 + 长按反切',
-          body: '顺着格线滑动即可连续画线或标叉（起点边状态锁定本次批量行为）；在一条边上长按 0.26 秒会震动并临时反切为另一工具。分叉顶点或超额数字会实时标红提醒。',
-        ),
-        GuideSection(
-          indexLabel: '03',
-          title: '高频入门定式',
-          body: '① 0 周围 4 条边全打叉；② 角落里的 3 必画外侧两条角边；③ 相邻两个 3（3-3）中间共享边必画，且外侧两条平行边必画；④ 对角 3-3 的外角两条边必画。',
-        ),
-      ],
-      algorithmSubtitle: '无捏合单连通区域边界 + 确定性逻辑剪枝',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '如何保证生成的目标一定是“单一闭合回路”？',
-          body: '生成器先在格网内随机生长一块单连通内部区域，并强制检验外部区域连通且不存在 2×2 棋盘对角“捏合顶点”，从而从拓扑上 100% 保证其边界是一条单一简单闭合回路。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '确定性求解器驱动的线索剪枝',
-          body: '算出每格精确数字后，随机尝试逐格挖空数字，并用内置逻辑求解器（格数传播 + 顶点度数 0/2 约束 + 死胡同消除）校验——只有仍能 100% 唯一推出全部边的挖空才会被保留。',
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -313,33 +280,53 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         titleSpacing: 0,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Flexible(child: Text('数回', overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                borderRadius: BorderRadius.circular(3),
+            const Text(
+              '数回',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
               ),
-              child: Text(
-                '${_config.label} ${_config.sizeText}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              _config.displayBadge,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: '玩法与算法说明',
-            onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
+            tooltip: '清空标记',
+            onPressed: game != null && !_generating && game.hasAnyMarks
+                ? () {
+                    if (game.clearAllMarks()) {
+                      HapticService.light();
+                      _persistGame();
+                      setState(() {});
+                    }
+                  }
+                : null,
+            icon: Icon(
+              Icons.layers_clear_outlined,
+              size: 20,
+              color: game != null && !_generating && game.hasAnyMarks
+                  ? cs.onSurface
+                  : cs.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
           ),
           IconButton(
             tooltip: '适配全盘',
@@ -348,14 +335,6 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
               _viewportController.fitToViewport(forceWholeBoard: true);
             },
             icon: const Icon(Icons.fit_screen_rounded, size: 20),
-          ),
-          IconButton(
-            tooltip: '新题',
-            onPressed: () {
-              HapticService.light();
-              _loadNewPuzzle(_config);
-            },
-            icon: const Icon(Icons.refresh_rounded, size: 21),
           ),
         ],
       ),
@@ -385,26 +364,23 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                       : '--:--',
                 ),
                 const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: (game?.isWon ?? false)
-                        ? cs.primary
-                        : cs.surfaceContainer,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Text(
-                    (game?.isWon ?? false) ? 'LOOP CLEAR' : '长按反切 · 双指缩放',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: (game?.isWon ?? false)
-                          ? cs.onPrimary
-                          : cs.onSurfaceVariant,
+                if (game?.isWon ?? false)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: cs.primary,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      '已完成',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onPrimary,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -473,26 +449,63 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: _ToolBtn(
-                        selected: _tool == SlitherTool.line,
-                        icon: Icons.horizontal_rule_rounded,
-                        label: '画线',
-                        onTap: () {
-                          HapticService.selection();
-                          setState(() => _tool = SlitherTool.line);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ToolBtn(
-                        selected: _tool == SlitherTool.cross,
-                        icon: Icons.close_rounded,
-                        label: '标叉',
-                        onTap: () {
-                          HapticService.selection();
-                          setState(() => _tool = SlitherTool.cross);
-                        },
+                      child: Material(
+                        color: _tool == SlitherTool.line
+                            ? cs.surfaceContainerLow
+                            : cs.primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(3),
+                          side: BorderSide(
+                            color: _tool == SlitherTool.line
+                                ? cs.outlineVariant
+                                : cs.primary,
+                            width: _tool == SlitherTool.line ? 1 : 1.5,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(3),
+                          onTap: () {
+                            HapticService.selection();
+                            final next = _tool == SlitherTool.line
+                                ? SlitherTool.cross
+                                : SlitherTool.line;
+                            setState(() => _tool = next);
+                            StorageService.instance.saveSlitherInputMode(
+                              next == SlitherTool.cross ? 'cross' : 'line',
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 19,
+                                  color: _tool == SlitherTool.line
+                                      ? cs.primary
+                                      : cs.onPrimary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _tool == SlitherTool.line
+                                      ? '点按画线 · 长按标 ×'
+                                      : '点按标 × · 长按画线',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _tool == SlitherTool.line
+                                        ? cs.onSurface
+                                        : cs.onPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -712,58 +725,6 @@ class _HudCell extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ToolBtn extends StatelessWidget {
-  const _ToolBtn({
-    required this.selected,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final bool selected;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: selected ? cs.primary : cs.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: BorderSide(
-          color: selected ? cs.primary : cs.outlineVariant,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(4),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon,
-                  size: 19, color: selected ? cs.onPrimary : cs.onSurface),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? cs.onPrimary : cs.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

@@ -46,6 +46,8 @@ class SlitherlinkConfig {
 
   String get recordKey => 'slither_$id';
   String get sizeText => '$rows×$cols';
+  String get displayBadge =>
+      label.contains(sizeText) ? label : '$label · $sizeText';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -162,6 +164,29 @@ class SlitherlinkGameState {
   bool get canRedo => _redoStack.isNotEmpty;
   bool get isStrokeActive => _strokeSnapshot != null;
   EdgeRef? get activeEdge => _lastEdge;
+
+  bool get hasAnyMarks {
+    for (final e in hEdges) {
+      if (e != EdgeState.blank) return true;
+    }
+    for (final e in vEdges) {
+      if (e != EdgeState.blank) return true;
+    }
+    return false;
+  }
+
+  /// Clears all player lines and crosses on the current puzzle while pushing
+  /// an undo snapshot so an accidental clear can be reversed in one tap.
+  bool clearAllMarks() {
+    if (!hasAnyMarks) return false;
+    _undoStack.add((List<EdgeState>.from(hEdges), List<EdgeState>.from(vEdges)));
+    if (_undoStack.length > 200) _undoStack.removeAt(0);
+    _redoStack.clear();
+    hEdges = List<EdgeState>.filled(hEdges.length, EdgeState.blank);
+    vEdges = List<EdgeState>.filled(vEdges.length, EdgeState.blank);
+    isWon = false;
+    return true;
+  }
 
   int hIndex(int r, int c) => r * puzzle.cols + c;
   int vIndex(int r, int c) => r * (puzzle.cols + 1) + c;

@@ -110,6 +110,7 @@ class StorageService {
   static const _kAccent = 'pref_accent';
   static const _kNonogramAutoCross = 'pref_nonogram_auto_cross';
   static const _kMinesInputMode = 'pref_mines_input_mode';
+  static const _kSlitherInputMode = 'pref_slither_input_mode';
   static const _kBreakoutPowerStyle = 'pref_breakout_power_style';
   static const _kHapticsEnabled = 'pref_haptics_enabled';
   static const _kFavorites = 'pref_favorites';
@@ -164,6 +165,15 @@ class StorageService {
 
   Future<void> saveMinesInputMode(String modeName) async {
     await _prefs?.setString(_kMinesInputMode, modeName);
+  }
+
+  /// 'line' (tap line, long-press cross) or 'cross' (tap cross, long-press line)
+  String loadSlitherInputMode() {
+    return _prefs?.getString(_kSlitherInputMode) ?? 'line';
+  }
+
+  Future<void> saveSlitherInputMode(String modeName) async {
+    await _prefs?.setString(_kSlitherInputMode, modeName);
   }
 
   /// 'icon' or 'letter'

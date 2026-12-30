@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'slitherlink_engine.dart';
+import 'slitherlink_guide_sheet.dart';
 import 'slitherlink_screen.dart';
 
 class SlitherlinkHubScreen extends StatefulWidget {
@@ -20,75 +23,9 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
   }
 
   Future<void> _openCustomDialog() async {
-    var rows = 8;
-    var cols = 8;
-    final cs = Theme.of(context).colorScheme;
     final result = await showDialog<SlitherlinkConfig>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => Dialog(
-          backgroundColor: cs.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
-            side: BorderSide(color: cs.outlineVariant),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'CUSTOM // 自定义数回',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                    color: cs.primary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _SliderRow(
-                  label: '行数',
-                  value: rows,
-                  min: 4,
-                  max: 12,
-                  onChanged: (v) => setLocal(() => rows = v),
-                ),
-                _SliderRow(
-                  label: '列数',
-                  value: cols,
-                  min: 4,
-                  max: 12,
-                  onChanged: (v) => setLocal(() => cols = v),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('取消'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                      onPressed: () => Navigator.of(ctx).pop(
-                        SlitherlinkConfig.custom(rows: rows, cols: cols),
-                      ),
-                      child: const Text('开局'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (ctx) => const _CustomSlitherlinkDialog(),
     );
     if (result != null) {
       await _openPlay(SlitherlinkScreen(initialConfig: result));
@@ -99,12 +36,15 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final hasSave = StorageService.instance.hasSave('slitherlink');
+    final isCrossFirst = StorageService.instance.loadSlitherInputMode() == 'cross';
 
+    var totalGames = 0;
     var totalWins = 0;
     var perfectWins = 0;
     var bestStreak = 0;
     for (final p in SlitherlinkConfig.presets) {
       final r = StorageService.instance.getRecord(p.recordKey);
+      totalGames += r.totalGames;
       totalWins += r.wins;
       perfectWins += r.perfectWins;
       if (r.bestStreak > bestStreak) bestStreak = r.bestStreak;
@@ -117,6 +57,16 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('数回'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与常用定式',
+            onPressed: () {
+              HapticService.selection();
+              showSlitherlinkGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
@@ -143,7 +93,7 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '沿点阵格线画出一条不交叉、不分叉的闭合回路',
+                      '沿点阵格线画出唯一闭合回路',
                       style: TextStyle(
                         fontSize: 13,
                         color: cs.onSurfaceVariant,
@@ -155,16 +105,20 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
             ],
           ),
           const SizedBox(height: 16),
+
+          // 3-column metrics
           Container(
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
               border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: IntrinsicHeight(
               child: Row(
                 children: [
-                  Expanded(child: _Metric(label: '总通关', value: '$totalWins')),
+                  Expanded(
+                    child: _Metric(label: '累计对局', value: '$totalGames'),
+                  ),
                   VerticalDivider(width: 1, color: cs.outlineVariant),
                   Expanded(
                     child: _Metric(
@@ -181,18 +135,19 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
               ),
             ),
           ),
+
           if (hasSave) ...[
             const SizedBox(height: 14),
             InkWell(
               onTap: () =>
                   _openPlay(const SlitherlinkScreen(resumeSaved: true)),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: cs.primary,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(3),
                 ),
                 child: Row(
                   children: [
@@ -209,11 +164,10 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      'RESUME',
+                      '继续',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
                         color: cs.onPrimary,
                       ),
                     ),
@@ -222,13 +176,13 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
               ),
             ),
           ],
+
           const SizedBox(height: 18),
           Text(
-            'SPECIFICATIONS // 选择规格',
+            '选择规格',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
               color: cs.onSurfaceVariant,
             ),
           ),
@@ -237,7 +191,7 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
               border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: Column(
               children: [
@@ -267,7 +221,7 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                         Icon(Icons.tune_rounded, size: 18, color: cs.primary),
                         const SizedBox(width: 10),
                         Text(
-                          '自定义行×列尺寸',
+                          '自定义行列尺寸',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -284,14 +238,318 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
               ],
             ),
           ),
+
+          const SizedBox(height: 18),
+          Text(
+            '局内偏好',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              border: Border.all(color: cs.outlineVariant),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+              title: Text(
+                '默认反转操作模式',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                isCrossFirst ? '当前：点按标 × · 长按画线' : '当前：点按画线 · 长按标 ×',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              value: isCrossFirst,
+              onChanged: (v) {
+                HapticService.selection();
+                StorageService.instance
+                    .saveSlitherInputMode(v ? 'cross' : 'line');
+                setState(() {});
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
+class _CustomSlitherlinkDialog extends StatefulWidget {
+  const _CustomSlitherlinkDialog();
+
+  @override
+  State<_CustomSlitherlinkDialog> createState() =>
+      _CustomSlitherlinkDialogState();
+}
+
+class _CustomSlitherlinkDialogState extends State<_CustomSlitherlinkDialog> {
+  int _rows = 8;
+  int _cols = 8;
+  late final TextEditingController _rowsCtrl;
+  late final TextEditingController _colsCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _rowsCtrl = TextEditingController(text: '$_rows');
+    _colsCtrl = TextEditingController(text: '$_cols');
+  }
+
+  @override
+  void dispose() {
+    _rowsCtrl.dispose();
+    _colsCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncController(TextEditingController ctrl, int val) {
+    final s = '$val';
+    if (ctrl.text != s) {
+      ctrl.value = TextEditingValue(
+        text: s,
+        selection: TextSelection.collapsed(offset: s.length),
+      );
+    }
+  }
+
+  void _setRows(int v) {
+    setState(() {
+      _rows = v.clamp(4, 12);
+      _syncController(_rowsCtrl, _rows);
+    });
+  }
+
+  void _setCols(int v) {
+    setState(() {
+      _cols = v.clamp(4, 12);
+      _syncController(_colsCtrl, _cols);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Dialog(
+      backgroundColor: cs.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(3),
+        side: BorderSide(color: cs.onSurface.withValues(alpha: 0.25), width: 1.4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '自定义数回',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.12),
+                    border: Border.all(color: cs.primary.withValues(alpha: 0.4)),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: Text(
+                    '$_rows×$_cols',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _HardSliderInputRow(
+              label: '行数',
+              min: 4,
+              max: 12,
+              value: _rows,
+              controller: _rowsCtrl,
+              onChanged: _setRows,
+            ),
+            const SizedBox(height: 10),
+            _HardSliderInputRow(
+              label: '列数',
+              min: 4,
+              max: 12,
+              value: _cols,
+              controller: _colsCtrl,
+              onChanged: _setCols,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: cs.outlineVariant),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(
+                      SlitherlinkConfig.custom(rows: _rows, cols: _cols),
+                    ),
+                    child: const Text(
+                      '开始对局',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HardSliderInputRow extends StatelessWidget {
+  const _HardSliderInputRow({
+    required this.label,
+    required this.min,
+    required this.max,
+    required this.value,
+    required this.controller,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int min;
+  final int max;
+  final int value;
+  final TextEditingController controller;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '($min–$max)',
+              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+            ),
+            const Spacer(),
+            SizedBox(
+              width: 64,
+              height: 34,
+              child: TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: cs.onSurface,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                  filled: true,
+                  fillColor: cs.surfaceContainerLow,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(2),
+                    borderSide: BorderSide(color: cs.outlineVariant),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(2),
+                    borderSide: BorderSide(color: cs.primary, width: 1.5),
+                  ),
+                ),
+                onSubmitted: (raw) {
+                  final parsed = int.tryParse(raw);
+                  onChanged(parsed ?? value);
+                },
+                onChanged: (raw) {
+                  final parsed = int.tryParse(raw);
+                  if (parsed != null && parsed >= min && parsed <= max) {
+                    onChanged(parsed);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
+          ),
+          child: Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min.toDouble(),
+            max: max.toDouble(),
+            divisions: max > min ? max - min : 1,
+            onChanged: (v) => onChanged(v.round()),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.value, this.accent = false});
+  const _Metric({
+    required this.label,
+    required this.value,
+    this.accent = false,
+  });
 
   final String label;
   final String value;
@@ -304,9 +562,15 @@ class _Metric extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
       child: Column(
         children: [
-          Text(label,
-              style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
-          const SizedBox(height: 3),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
           Text(
             value,
             style: TextStyle(
@@ -348,7 +612,7 @@ class _PresetRow extends StatelessWidget {
                   Text(
                     config.label,
                     style: TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: cs.onSurface,
                     ),
@@ -356,77 +620,50 @@ class _PresetRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text(
                     config.sizeText,
-                    style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
             ),
-            if (record.bestSeconds != null) ...[
+            if (record.bestSeconds != null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatDuration(record.bestSeconds!),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.primary,
+                    ),
+                  ),
+                  Text(
+                    '胜 ${record.wins}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              )
+            else
               Text(
-                formatDuration(record.bestSeconds!),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: cs.primary,
-                ),
+                '未通关',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
               ),
-              const SizedBox(width: 10),
-            ],
+            const SizedBox(width: 8),
             Icon(Icons.arrow_forward_rounded,
                 size: 16, color: cs.onSurfaceVariant),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SliderRow extends StatelessWidget {
-  const _SliderRow({
-    required this.label,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onChanged,
-  });
-
-  final String label;
-  final int value;
-  final int min;
-  final int max;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        SizedBox(
-          width: 44,
-          child: Text(label, style: TextStyle(fontSize: 13, color: cs.onSurface)),
-        ),
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max).toDouble(),
-            min: min.toDouble(),
-            max: max.toDouble(),
-            divisions: max > min ? max - min : 1,
-            onChanged: (v) => onChanged(v.round()),
-          ),
-        ),
-        SizedBox(
-          width: 34,
-          child: Text(
-            '$value',
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
