@@ -125,26 +125,27 @@ class NonogramConfig {
     variant: NonogramVariant.standard,
   );
 
-  // Deep presets (small fragmented boards requiring deep logic / lookahead)
+  // Deep presets (ultra-compact 5x5–7x7 boards where humans can actually trace
+  // tight-slack squeezing and short L3 contradictions!)
+  static const deep5x5 = NonogramConfig(
+    id: 'deep_5x5',
+    label: '5×5 深度',
+    rows: 5,
+    cols: 5,
+    variant: NonogramVariant.deep,
+  );
+  static const deep6x6 = NonogramConfig(
+    id: 'deep_6x6',
+    label: '6×6 深度',
+    rows: 6,
+    cols: 6,
+    variant: NonogramVariant.deep,
+  );
   static const deep7x7 = NonogramConfig(
     id: 'deep_7x7',
     label: '7×7 深度',
     rows: 7,
     cols: 7,
-    variant: NonogramVariant.deep,
-  );
-  static const deep8x8 = NonogramConfig(
-    id: 'deep_8x8',
-    label: '8×8 深度',
-    rows: 8,
-    cols: 8,
-    variant: NonogramVariant.deep,
-  );
-  static const deep10x10 = NonogramConfig(
-    id: 'deep_10x10',
-    label: '10×10 深度',
-    rows: 10,
-    cols: 10,
     variant: NonogramVariant.deep,
   );
 
@@ -155,7 +156,7 @@ class NonogramConfig {
     portrait12x8,
     portrait12x10,
   ];
-  static const deepPresets = <NonogramConfig>[deep7x7, deep8x8, deep10x10];
+  static const deepPresets = <NonogramConfig>[deep5x5, deep6x6, deep7x7];
 
   static List<NonogramConfig> presetsFor(NonogramVariant v) => switch (v) {
         NonogramVariant.casual => casualPresets,
@@ -576,6 +577,21 @@ class NonogramGameState {
     return true;
   }
 
+  /// Clears all player marks on the current puzzle while keeping an Undo entry
+  /// so an accidental clear can be reversed in one tap.
+  bool clearAllMarks() {
+    if (!hasAnyMarks) return false;
+    _undoStack.add(List<NonogramCell>.from(cells));
+    if (_undoStack.length > 200) _undoStack.removeAt(0);
+    _redoStack.clear();
+    cells = List<NonogramCell>.filled(
+      puzzle.rows * puzzle.cols,
+      NonogramCell.blank,
+    );
+    isWon = false;
+    return true;
+  }
+
   bool isRowSatisfied(int r) {
     final runs = _extractRuns(
       puzzle.cols,
@@ -763,22 +779,29 @@ NonogramHint? findNonogramHint(NonogramGameState game) {
 
   if (bestLineHint != null) return bestLineHint;
 
-  // 4. L3 1-step lookahead contradiction probing
+  // 4. L3 1-step lookahead contradiction probing: pick the SHORTEST,
+  // most human-verifiable contradiction chain and explain which line explodes!
+  NonogramHint? bestL3;
+  var bestL3Rounds = 999999;
+
   for (var r = 0; r < p.rows; r++) {
     for (var c = 0; c < p.cols; c++) {
       final idx = r * p.cols + c;
       if (state[idx] != -1) continue;
 
       final tryFill = List<int>.from(state)..[idx] = 1;
-      if (_propagateLines(
-            rows: p.rows,
-            cols: p.cols,
-            rowClues: p.rowClues,
-            colClues: p.colClues,
-            state: tryFill,
-          ) <
-          0) {
-        return NonogramHint(
+      final fillTrace = _probeContradictionTrace(
+        rows: p.rows,
+        cols: p.cols,
+        rowClues: p.rowClues,
+        colClues: p.colClues,
+        state: tryFill,
+      );
+      if (fillTrace != null && fillTrace.rounds < bestL3Rounds) {
+        bestL3Rounds = fillTrace.rounds;
+        final lineName =
+            '第 ${fillTrace.conflictLineIndex + 1} ${fillTrace.conflictIsRow ? "行" : "列"}';
+        bestL3 = NonogramHint(
           tier: NonogramHintTier.l3Lookahead,
           isRow: true,
           lineIndex: r,
@@ -786,20 +809,23 @@ NonogramHint? findNonogramHint(NonogramGameState game) {
           targetCol: c,
           shouldFill: false,
           explanation:
-              '假设第 ${r + 1} 行第 ${c + 1} 列涂黑会推出行列矛盾，因此该格必留空(×)。',
+              '假设(${r + 1}行,${c + 1}列)涂黑 → 顺推 ${fillTrace.rounds} 步后$lineName无解，因此必留空(×)。',
         );
       }
 
       final tryEmpty = List<int>.from(state)..[idx] = 0;
-      if (_propagateLines(
-            rows: p.rows,
-            cols: p.cols,
-            rowClues: p.rowClues,
-            colClues: p.colClues,
-            state: tryEmpty,
-          ) <
-          0) {
-        return NonogramHint(
+      final emptyTrace = _probeContradictionTrace(
+        rows: p.rows,
+        cols: p.cols,
+        rowClues: p.rowClues,
+        colClues: p.colClues,
+        state: tryEmpty,
+      );
+      if (emptyTrace != null && emptyTrace.rounds < bestL3Rounds) {
+        bestL3Rounds = emptyTrace.rounds;
+        final lineName =
+            '第 ${emptyTrace.conflictLineIndex + 1} ${emptyTrace.conflictIsRow ? "行" : "列"}';
+        bestL3 = NonogramHint(
           tier: NonogramHintTier.l3Lookahead,
           isRow: true,
           lineIndex: r,
@@ -807,8 +833,86 @@ NonogramHint? findNonogramHint(NonogramGameState game) {
           targetCol: c,
           shouldFill: true,
           explanation:
-              '假设第 ${r + 1} 行第 ${c + 1} 列留空会推出行列矛盾，因此该格必涂黑。',
+              '假设(${r + 1}行,${c + 1}列)留空 → 顺推 ${emptyTrace.rounds} 步后$lineName无解，因此必涂黑。',
         );
+      }
+    }
+  }
+
+  return bestL3;
+}
+
+class _ContradictionTrace {
+  const _ContradictionTrace({
+    required this.rounds,
+    required this.conflictIsRow,
+    required this.conflictLineIndex,
+  });
+
+  final int rounds;
+  final bool conflictIsRow;
+  final int conflictLineIndex;
+}
+
+_ContradictionTrace? _probeContradictionTrace({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+  required List<int> state,
+}) {
+  final rowDirty = List<bool>.filled(rows, true);
+  final colDirty = List<bool>.filled(cols, true);
+  final rowBuf = List<int>.filled(cols, -1);
+  final colBuf = List<int>.filled(rows, -1);
+
+  var rounds = 0;
+  var progressed = true;
+  while (progressed) {
+    progressed = false;
+    rounds++;
+
+    for (var r = 0; r < rows; r++) {
+      if (!rowDirty[r]) continue;
+      rowDirty[r] = false;
+      for (var c = 0; c < cols; c++) {
+        rowBuf[c] = state[r * cols + c];
+      }
+      if (!_deduceLine(rowBuf, _normalizeClues(rowClues[r]))) {
+        return _ContradictionTrace(
+          rounds: rounds,
+          conflictIsRow: true,
+          conflictLineIndex: r,
+        );
+      }
+      for (var c = 0; c < cols; c++) {
+        if (rowBuf[c] != state[r * cols + c]) {
+          state[r * cols + c] = rowBuf[c];
+          colDirty[c] = true;
+          progressed = true;
+        }
+      }
+    }
+
+    for (var c = 0; c < cols; c++) {
+      if (!colDirty[c]) continue;
+      colDirty[c] = false;
+      for (var r = 0; r < rows; r++) {
+        colBuf[r] = state[r * cols + c];
+      }
+      if (!_deduceLine(colBuf, _normalizeClues(colClues[c]))) {
+        return _ContradictionTrace(
+          rounds: rounds,
+          conflictIsRow: false,
+          conflictLineIndex: c,
+        );
+      }
+      for (var r = 0; r < rows; r++) {
+        if (colBuf[r] != state[r * cols + c]) {
+          state[r * cols + c] = colBuf[r];
+          rowDirty[r] = true;
+          progressed = true;
+        }
       }
     }
   }
@@ -844,6 +948,161 @@ class _SolveReport {
   double get round1Ratio => total == 0 ? 0 : round1Solved / total;
 }
 
+/// Generates a spatially correlated binary grid so clues form natural,
+/// human-readable blocks rather than fragmented white-noise singletons.
+List<bool> _generateClusteredGrid({
+  required int rows,
+  required int cols,
+  required double targetDensity,
+  required int smoothingPasses,
+  required Random rng,
+}) {
+  final total = rows * cols;
+  var grid = List<bool>.generate(total, (_) => rng.nextDouble() < targetDensity);
+
+  // Stamp a few coherent rectangular strokes so blocks feel natural
+  final strokeCount = max(2, (rows + cols) ~/ 4);
+  for (var s = 0; s < strokeCount; s++) {
+    final fillVal = rng.nextDouble() < targetDensity + 0.08;
+    final h = 1 + rng.nextInt(min(3, rows));
+    final w = 1 + rng.nextInt(min(3, cols));
+    final r0 = rng.nextInt(rows - h + 1);
+    final c0 = rng.nextInt(cols - w + 1);
+    for (var dr = 0; dr < h; dr++) {
+      for (var dc = 0; dc < w; dc++) {
+        grid[(r0 + dr) * cols + (c0 + dc)] = fillVal;
+      }
+    }
+  }
+
+  // Cellular majority smoothing reduces isolated 1-cell dust
+  for (var pass = 0; pass < smoothingPasses; pass++) {
+    final next = List<bool>.from(grid);
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var filledNeighbors = 0;
+        var neighborCount = 0;
+        for (var dr = -1; dr <= 1; dr++) {
+          for (var dc = -1; dc <= 1; dc++) {
+            if (dr == 0 && dc == 0) continue;
+            final nr = r + dr;
+            final nc = c + dc;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+              neighborCount++;
+              if (grid[nr * cols + nc]) filledNeighbors++;
+            }
+          }
+        }
+        final ratio = filledNeighbors / neighborCount;
+        if (ratio >= 0.62) {
+          next[r * cols + c] = true;
+        } else if (ratio <= 0.30) {
+          next[r * cols + c] = false;
+        }
+      }
+    }
+    grid = next;
+  }
+
+  // Ensure no completely empty row or column
+  for (var r = 0; r < rows; r++) {
+    var hasFill = false;
+    for (var c = 0; c < cols; c++) {
+      if (grid[r * cols + c]) {
+        hasFill = true;
+        break;
+      }
+    }
+    if (!hasFill) grid[r * cols + rng.nextInt(cols)] = true;
+  }
+  for (var c = 0; c < cols; c++) {
+    var hasFill = false;
+    for (var r = 0; r < rows; r++) {
+      if (grid[r * cols + c]) {
+        hasFill = true;
+        break;
+      }
+    }
+    if (!hasFill) grid[rng.nextInt(rows) * cols + c] = true;
+  }
+
+  return grid;
+}
+
+class _HumanMetrics {
+  const _HumanMetrics({
+    required this.avgRuns,
+    required this.simpleOverlapRatio,
+    required this.highMemoryLines,
+    required this.tightZeroOverlapLines,
+  });
+
+  final double avgRuns;
+  final double simpleOverlapRatio;
+  final int highMemoryLines;
+  final int tightZeroOverlapLines;
+}
+
+/// Evaluates human-perceived difficulty of a Nonogram:
+/// - [simpleOverlapRatio]: cells immediately locked by simple-box overlap
+///   `sum(max(0, c_i - slack))` (e.g., [7] on width 10 locks 4; [1,1,1,1,1] locks 0!).
+/// - [highMemoryLines]: lines with >=4 runs or >=3 singleton-only runs (working-memory tax).
+/// - [tightZeroOverlapLines]: tight lines (slack <= 2) with zero simple overlap.
+_HumanMetrics _computeHumanMetrics({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+}) {
+  var runSum = 0;
+  var overlapCells = 0;
+  var highMem = 0;
+  var tightZero = 0;
+
+  void inspectLine(int len, List<int> rawClues) {
+    final clues = _normalizeClues(rawClues);
+    final k = clues.length;
+    runSum += max(1, k);
+    if (k == 0) return;
+
+    var blockSum = 0;
+    var allOnes = true;
+    for (final c in clues) {
+      blockSum += c;
+      if (c > 1) allOnes = false;
+    }
+    final minSpan = blockSum + (k - 1);
+    final slack = len - minSpan;
+
+    var lineOverlap = 0;
+    for (final c in clues) {
+      if (c > slack) lineOverlap += (c - slack);
+    }
+    overlapCells += lineOverlap;
+
+    if (k >= 4 || (k >= 3 && allOnes)) {
+      highMem++;
+    }
+    if (slack <= 2 && lineOverlap == 0) {
+      tightZero++;
+    }
+  }
+
+  for (var r = 0; r < rows; r++) {
+    inspectLine(cols, rowClues[r]);
+  }
+  for (var c = 0; c < cols; c++) {
+    inspectLine(rows, colClues[c]);
+  }
+
+  return _HumanMetrics(
+    avgRuns: runSum / (rows + cols),
+    simpleOverlapRatio: overlapCells / (rows * cols),
+    highMemoryLines: highMem,
+    tightZeroOverlapLines: tightZero,
+  );
+}
+
 NonogramPuzzle generateNonogramSync(
   NonogramConfig config, {
   int? seed,
@@ -857,44 +1116,41 @@ NonogramPuzzle generateNonogramSync(
   var bestScore = -1e9;
 
   final maxAttempts = switch (config.variant) {
-    NonogramVariant.casual => 60,
-    NonogramVariant.standard => 110,
-    NonogramVariant.deep => 180,
+    NonogramVariant.casual => 70,
+    NonogramVariant.standard => 130,
+    NonogramVariant.deep => 200,
   };
 
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
     final density = switch (config.variant) {
       NonogramVariant.casual => 0.56 + rng.nextDouble() * 0.14,
-      NonogramVariant.standard => 0.46 + rng.nextDouble() * 0.14,
-      NonogramVariant.deep => 0.38 + rng.nextDouble() * 0.14,
+      NonogramVariant.standard => 0.50 + rng.nextDouble() * 0.14,
+      NonogramVariant.deep => 0.40 + rng.nextDouble() * 0.12,
     };
 
-    final grid = List<bool>.generate(
-      total,
-      (_) => rng.nextDouble() < density,
-    );
-
-    // Ensure no completely empty row or column
-    for (var r = 0; r < rows; r++) {
-      var hasFill = false;
-      for (var c = 0; c < cols; c++) {
-        if (grid[r * cols + c]) {
-          hasFill = true;
-          break;
-        }
-      }
-      if (!hasFill) grid[r * cols + rng.nextInt(cols)] = true;
-    }
-    for (var c = 0; c < cols; c++) {
-      var hasFill = false;
-      for (var r = 0; r < rows; r++) {
-        if (grid[r * cols + c]) {
-          hasFill = true;
-          break;
-        }
-      }
-      if (!hasFill) grid[rng.nextInt(rows) * cols + c] = true;
-    }
+    final grid = switch (config.variant) {
+      NonogramVariant.casual => _generateClusteredGrid(
+          rows: rows,
+          cols: cols,
+          targetDensity: density,
+          smoothingPasses: 2,
+          rng: rng,
+        ),
+      NonogramVariant.standard => _generateClusteredGrid(
+          rows: rows,
+          cols: cols,
+          targetDensity: density,
+          smoothingPasses: 1,
+          rng: rng,
+        ),
+      NonogramVariant.deep => _generateClusteredGrid(
+          rows: rows,
+          cols: cols,
+          targetDensity: density,
+          smoothingPasses: 0,
+          rng: rng,
+        ),
+    };
 
     final rowClues = <List<int>>[
       for (var r = 0; r < rows; r++)
@@ -915,6 +1171,13 @@ NonogramPuzzle generateNonogramSync(
 
     if (!report.isComplete) continue;
 
+    final human = _computeHumanMetrics(
+      rows: rows,
+      cols: cols,
+      rowClues: rowClues,
+      colClues: colClues,
+    );
+
     final puzzle = NonogramPuzzle(
       rows: rows,
       cols: cols,
@@ -926,27 +1189,50 @@ NonogramPuzzle generateNonogramSync(
       solveRounds: report.rounds,
     );
 
-    // Score candidate against variant target profile
+    // Score candidate against human-perception metrics (simpleOverlap + working memory)
     final double score;
     switch (config.variant) {
       case NonogramVariant.casual:
-        // Prefer friendly opening overlap and 1-3 rounds
-        score = report.round1Ratio * 60 - (report.rounds - 2).abs() * 8;
-        if (report.round1Ratio >= 0.28 && report.rounds <= 4) {
+        // Long coherent bars: high simple-box overlap, zero fragmented sandstorm lines
+        score = human.simpleOverlapRatio * 90 -
+            human.highMemoryLines * 40 -
+            human.avgRuns * 18 -
+            (report.rounds - 2).abs() * 6;
+        if (human.highMemoryLines == 0 &&
+            human.simpleOverlapRatio >= 0.35 &&
+            human.avgRuns <= 1.85 &&
+            report.rounds <= 3) {
           return puzzle;
         }
       case NonogramVariant.standard:
-        // Prefer multi-round pure line propagation with lower initial handout
-        score = report.rounds * 12 - report.round1Ratio * 40;
-        if (report.rounds >= 3 && report.round1Ratio <= 0.45) {
+        // Human-pleasant standard: clear long-bar foothold (simpleOverlap >= 0.16),
+        // zero high-memory sandstorm lines, and 2-5 crisp cross-propagation rounds
+        final overlapPenalty = (human.simpleOverlapRatio - 0.30).abs() * 60;
+        final roundPenalty = (report.rounds - 3.5).abs() * 8;
+        final fragPenalty = max(0.0, human.avgRuns - 2.15) * 30;
+        score = 100 -
+            overlapPenalty -
+            roundPenalty -
+            fragPenalty -
+            human.highMemoryLines * 35;
+        if (human.highMemoryLines == 0 &&
+            human.simpleOverlapRatio >= 0.16 &&
+            human.avgRuns <= 2.2 &&
+            report.rounds >= 2 &&
+            report.rounds <= 5) {
           return puzzle;
         }
       case NonogramVariant.deep:
-        // Strongly prefer L3 lookahead boards; otherwise deepest multi-round L2
-        if (report.maxLogicTier >= 3) {
+        // Ultra-compact hard puzzles: low simple-box freebies, tight-slack squeezing,
+        // and L3 contradiction when available on 5x5–7x7
+        final l3Bonus = report.maxLogicTier >= 3 ? 60.0 : 0.0;
+        score = l3Bonus +
+            report.rounds * 14 +
+            human.tightZeroOverlapLines * 10 -
+            human.simpleOverlapRatio * 80;
+        if (report.maxLogicTier >= 3 && human.simpleOverlapRatio <= 0.12) {
           return puzzle;
         }
-        score = report.rounds * 16 - report.round1Ratio * 60;
     }
 
     if (score > bestScore) {

@@ -38,6 +38,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
   NonogramTool _tool = NonogramTool.fill;
   late bool _autoCrossCompleted;
   bool _usedUndo = false;
+  bool _winRecorded = false;
 
   Timer? _longPressTimer;
   (int, int)? _longPressCell;
@@ -176,6 +177,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
       _generating = true;
       _elapsedSeconds = 0;
       _usedUndo = false;
+      _winRecorded = false;
       _clearHint();
     });
 
@@ -294,6 +296,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
       setState(() {});
       HapticFeedback.mediumImpact();
       _clockTimer?.cancel();
+      if (_winRecorded) return;
+      _winRecorded = true;
       final outcome = await StorageService.instance.recordWin(
         _config.recordKey,
         _elapsedSeconds,
@@ -510,14 +514,24 @@ class _NonogramScreenState extends State<NonogramScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: '逻辑提示',
-            onPressed:
-                game != null && !_generating && !game.isWon ? _openHintSheet : null,
+            tooltip: '清空标记',
+            onPressed: game != null && !_generating && game.hasAnyMarks
+                ? () {
+                    if (game.clearAllMarks()) {
+                      _clearHint();
+                      _settleTimer?.cancel();
+                      _syncSettledIndicators();
+                      HapticService.light();
+                      _persistGame();
+                      setState(() {});
+                    }
+                  }
+                : null,
             icon: Icon(
-              Icons.lightbulb_outline_rounded,
+              Icons.layers_clear_outlined,
               size: 20,
-              color: game != null && !_generating && !game.isWon
-                  ? cs.primary
+              color: game != null && !_generating && game.hasAnyMarks
+                  ? cs.onSurface
                   : cs.onSurfaceVariant.withValues(alpha: 0.35),
             ),
           ),
@@ -530,12 +544,16 @@ class _NonogramScreenState extends State<NonogramScreen> {
             icon: const Icon(Icons.fit_screen_rounded, size: 20),
           ),
           IconButton(
-            tooltip: '新题',
-            onPressed: () {
-              HapticService.light();
-              _loadNewPuzzle(_config);
-            },
-            icon: const Icon(Icons.refresh_rounded, size: 21),
+            tooltip: '逻辑提示',
+            onPressed:
+                game != null && !_generating && !game.isWon ? _openHintSheet : null,
+            icon: Icon(
+              Icons.lightbulb_outline_rounded,
+              size: 20,
+              color: game != null && !_generating && !game.isWon
+                  ? cs.primary
+                  : cs.onSurfaceVariant.withValues(alpha: 0.35),
+            ),
           ),
         ],
       ),

@@ -574,6 +574,14 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: '适配全盘',
+            onPressed: () {
+              HapticService.selection();
+              _viewportController.fitToViewport(forceWholeBoard: true);
+            },
+            icon: const Icon(Icons.fit_screen_rounded, size: 20),
+          ),
+          IconButton(
             tooltip: '逻辑提示',
             onPressed: _board.status == MinesweeperStatus.playing
                 ? _openHintSheet
@@ -585,22 +593,6 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                   ? cs.primary
                   : cs.onSurfaceVariant.withValues(alpha: 0.35),
             ),
-          ),
-          IconButton(
-            tooltip: '适配全盘',
-            onPressed: () {
-              HapticService.selection();
-              _viewportController.fitToViewport(forceWholeBoard: true);
-            },
-            icon: const Icon(Icons.fit_screen_rounded, size: 20),
-          ),
-          IconButton(
-            tooltip: '新局',
-            onPressed: () {
-              HapticService.light();
-              _startNewGame();
-            },
-            icon: const Icon(Icons.refresh_rounded, size: 21),
           ),
         ],
       ),
