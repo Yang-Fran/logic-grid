@@ -25,6 +25,7 @@ import '../games/untangle/untangle_hub_screen.dart';
 import '../games/untangle/untangle_screen.dart';
 import '../games/watersort/watersort_engine.dart';
 import '../games/watersort/watersort_hub_screen.dart';
+import '../services/currency_service.dart';
 import '../services/haptic_service.dart';
 import '../services/storage_service.dart';
 import '../settings/settings_screen.dart';
@@ -293,6 +294,41 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: CurrencyService.instance.balanceNotifier,
+            builder: (context, balance, _) => Container(
+              margin: const EdgeInsets.symmetric(vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLow,
+                border: Border.all(color: cs.outlineVariant),
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '◆',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: cs.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '$balance',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           IconButton(
             tooltip: '切换深浅模式',
             onPressed: () {

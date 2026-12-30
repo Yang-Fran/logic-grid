@@ -222,6 +222,7 @@ Future<void> showVictoryDialog(
   required VoidCallback onNewGame,
   String? extraMetricLabel,
   String? extraMetricValue,
+  int? coinsEarned,
 }) {
   final cs = Theme.of(context).colorScheme;
   return showDialog<void>(
@@ -278,13 +279,43 @@ Future<void> showVictoryDialog(
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                '$gameTitle 已通关',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$gameTitle 已通关',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (coinsEarned != null && coinsEarned > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.12),
+                        border: Border.all(
+                          color: cs.primary.withValues(alpha: 0.45),
+                        ),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        '+$coinsEarned ◆',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: cs.primary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               Container(

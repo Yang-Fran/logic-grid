@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -85,6 +86,17 @@ class _WaterSortScreenState extends State<WaterSortScreen> {
         widget.config.recordKey,
         _elapsedSeconds,
       );
+      final tier = (widget.config.colorCount >= 10
+              ? 3
+              : widget.config.colorCount >= 6
+                  ? 2
+                  : 1) +
+          (widget.config.variant == WaterSortVariant.mystery ? 1 : 0);
+      final earned = CurrencyService.rewardForPuzzle(
+        tier: tier,
+        isNewBest: outcome.isNewBest,
+      );
+      await CurrencyService.instance.award(earned);
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -95,6 +107,7 @@ class _WaterSortScreenState extends State<WaterSortScreen> {
         outcome: outcome,
         extraMetricLabel: '倒水步数',
         extraMetricValue: '${_game.moves}',
+        coinsEarned: earned,
         onNewGame: _startNew,
       );
     }

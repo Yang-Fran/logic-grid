@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -68,6 +69,11 @@ class _SnakeScreenState extends State<SnakeScreen> {
       maxCombo: _engine.applesEaten,
       bricksDestroyed: _engine.applesEaten,
     );
+    final earned = CurrencyService.rewardForArcade(
+      score: _engine.score * 5,
+      isNewHigh: res.isNewHigh,
+    );
+    await CurrencyService.instance.award(earned);
     if (!mounted) return;
     final cs = Theme.of(context).colorScheme;
     await showDialog<void>(
@@ -120,14 +126,42 @@ class _SnakeScreenState extends State<SnakeScreen> {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                '得分 ${_engine.score}',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: cs.onSurface,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '得分 ${_engine.score}',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (earned > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.12),
+                        border: Border.all(
+                          color: cs.primary.withValues(alpha: 0.45),
+                        ),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        '+$earned ◆',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 14),
               Container(

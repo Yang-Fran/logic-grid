@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -227,6 +228,13 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         _elapsedSeconds,
         isPerfect: !_usedUndo,
       );
+      final cells = _config.rows * _config.cols;
+      final tier = cells >= 90 ? 4 : cells >= 60 ? 3 : cells >= 36 ? 2 : 1;
+      final earned = CurrencyService.rewardForPuzzle(
+        tier: tier,
+        isNewBest: outcome.isNewBest,
+      );
+      await CurrencyService.instance.award(earned);
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -237,6 +245,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         outcome: outcome,
         extraMetricLabel: '评价',
         extraMetricValue: _usedUndo ? '通关' : '无撤销完美',
+        coinsEarned: earned,
         onNewGame: () => _loadNewPuzzle(_config),
       );
     }

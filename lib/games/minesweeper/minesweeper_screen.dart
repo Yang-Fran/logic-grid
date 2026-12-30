@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../services/currency_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/game_modals.dart';
@@ -307,6 +308,20 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         threeBvPerSec: threeBvPerSec,
         minesCleared: _board.mineCount,
       );
+      final tier = _config.variant == MinesweeperVariant.brainburner
+          ? (_board.mineCount >= 50 ? 4 : 3)
+          : (_board.mineCount >= 80
+              ? 4
+              : _board.mineCount >= 35
+                  ? 3
+                  : _board.mineCount >= 18
+                      ? 2
+                      : 1);
+      final earned = CurrencyService.rewardForPuzzle(
+        tier: tier,
+        isNewBest: outcome.isNewBest,
+      );
+      await CurrencyService.instance.award(earned);
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -319,6 +334,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         outcome: outcome,
         extraMetricLabel: '3BV/s',
         extraMetricValue: threeBvPerSec.toStringAsFixed(2),
+        coinsEarned: earned,
         onNewGame: _startNewGame,
       );
     } else {

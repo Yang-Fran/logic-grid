@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -124,6 +125,12 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
           widget.config.recordKey,
           _elapsedSeconds,
         );
+        final tier = widget.config.rows >= 10 ? 3 : widget.config.rows >= 8 ? 2 : 1;
+        final earned = CurrencyService.rewardForPuzzle(
+          tier: tier,
+          isNewBest: outcome.isNewBest,
+        );
+        await CurrencyService.instance.award(earned);
         if (!mounted) return;
         setState(() {});
         await showVictoryDialog(
@@ -132,6 +139,7 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
           difficultyLabel: '${widget.config.variant.label} · ${widget.config.label}',
           elapsedSeconds: _elapsedSeconds,
           outcome: outcome,
+          coinsEarned: earned,
           onNewGame: _startNew,
         );
       } else {
@@ -142,6 +150,11 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
           maxCombo: _engine.clearedCount,
           bricksDestroyed: _engine.clearedCount,
         );
+        final earned = CurrencyService.rewardForArcade(
+          score: _engine.score,
+          isNewHigh: res.isNewHigh,
+        );
+        await CurrencyService.instance.award(earned);
         if (!mounted) return;
         final cs = Theme.of(context).colorScheme;
         await showDialog<void>(
@@ -158,13 +171,27 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _engine.isWon ? '蜂窝清空！' : '无可消蜂窝',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: cs.primary,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        _engine.isWon ? '蜂窝清空！' : '无可消蜂窝',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (earned > 0)
+                        Text(
+                          '+$earned ◆',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: cs.primary,
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Text(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -126,6 +127,13 @@ class _UntangleScreenState extends State<UntangleScreen> {
         _config.recordKey,
         _elapsedSeconds,
       );
+      final n = _config.nodeCount;
+      final tier = n >= 22 ? 4 : n >= 15 ? 3 : n >= 10 ? 2 : 1;
+      final earned = CurrencyService.rewardForPuzzle(
+        tier: tier,
+        isNewBest: outcome.isNewBest,
+      );
+      await CurrencyService.instance.award(earned);
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -136,6 +144,7 @@ class _UntangleScreenState extends State<UntangleScreen> {
         outcome: outcome,
         extraMetricLabel: '步数',
         extraMetricValue: '${_game.moves}',
+        coinsEarned: earned,
         onNewGame: () => _startNewPuzzle(_config),
       );
     }

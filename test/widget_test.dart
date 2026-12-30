@@ -12,6 +12,7 @@ import 'package:puzzle_collection/games/tilelink/tilelink_engine.dart';
 import 'package:puzzle_collection/games/untangle/untangle_engine.dart';
 import 'package:puzzle_collection/games/watersort/watersort_engine.dart';
 import 'package:puzzle_collection/main.dart';
+import 'package:puzzle_collection/services/currency_service.dart';
 import 'package:puzzle_collection/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,22 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService.instance.init();
+    await CurrencyService.instance.init();
+  });
+
+  test('CurrencyService persists starter balance, awards, and spends safely',
+      () async {
+    expect(CurrencyService.instance.balance, CurrencyService.starterBalance);
+    expect(CurrencyService.rewardForPuzzle(tier: 3, isNewBest: true), 30);
+
+    await CurrencyService.instance.award(15);
+    expect(CurrencyService.instance.balance, 45);
+
+    expect(await CurrencyService.instance.spend(10), isTrue);
+    expect(CurrencyService.instance.balance, 35);
+
+    expect(await CurrencyService.instance.spend(100), isFalse);
+    expect(CurrencyService.instance.balance, 35);
   });
 
   group('Core Logic & Arcade Engines', () {

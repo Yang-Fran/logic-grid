@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/currency_service.dart';
 import '../services/haptic_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -239,11 +240,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 20),
-              _SectionTitle('DATA // 数据管理'),
+              _SectionTitle('DATA // 灵感点与数据管理'),
               const SizedBox(height: 8),
               _SwissBox(
                 child: Column(
                   children: [
+                    ValueListenableBuilder<int>(
+                      valueListenable: CurrencyService.instance.balanceNotifier,
+                      builder: (context, balance, _) => Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '灵感点余额',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: cs.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '通关自动获取，可用于换取卡关提示（撤销永久免费）',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '◆ $balance',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: cs.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Divider(height: 1, color: cs.outlineVariant),
                     _ActionRow(
                       title: '清除全部未完成残局',
                       subtitle: '仅移除断点续玩存档，保留历史最佳纪录',

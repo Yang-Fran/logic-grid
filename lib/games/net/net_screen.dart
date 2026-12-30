@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -112,6 +113,14 @@ class _NetScreenState extends State<NetScreen> {
           widget.config.recordKey,
           _elapsedSeconds,
         );
+        final cells = widget.config.rows * widget.config.cols;
+        final tier = (cells >= 81 ? 3 : cells >= 49 ? 2 : 1) +
+            (widget.config.variant == NetVariant.wrap ? 1 : 0);
+        final earned = CurrencyService.rewardForPuzzle(
+          tier: tier,
+          isNewBest: outcome.isNewBest,
+        );
+        await CurrencyService.instance.award(earned);
         if (!mounted) return;
         setState(() {});
         await showVictoryDialog(
@@ -122,6 +131,7 @@ class _NetScreenState extends State<NetScreen> {
           outcome: outcome,
           extraMetricLabel: '旋转步数',
           extraMetricValue: '${_game.moves}',
+          coinsEarned: earned,
           onNewGame: _startNew,
         );
       }

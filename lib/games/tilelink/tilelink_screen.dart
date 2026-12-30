@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
@@ -108,6 +109,16 @@ class _TileLinkScreenState extends State<TileLinkScreen> {
         widget.config.recordKey,
         _elapsedSeconds,
       );
+      final tier = widget.config.symbolTypes >= 12
+          ? 3
+          : widget.config.symbolTypes >= 10
+              ? 2
+              : 1;
+      final earned = CurrencyService.rewardForPuzzle(
+        tier: tier,
+        isNewBest: outcome.isNewBest,
+      );
+      await CurrencyService.instance.award(earned);
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -116,6 +127,7 @@ class _TileLinkScreenState extends State<TileLinkScreen> {
         difficultyLabel: '${widget.config.variant.label} · ${widget.config.label}',
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
+        coinsEarned: earned,
         onNewGame: _startNew,
       );
     }
