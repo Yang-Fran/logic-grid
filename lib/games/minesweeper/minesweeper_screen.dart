@@ -45,6 +45,10 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   MinesweeperHint? _activeHint;
   bool _hintShowTarget = false;
 
+  // Revive state: spending 1 ◆ to undo an explosion forfeits this game's reward
+  bool _revivedThisGame = false;
+  bool _lossRecorded = false;
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +81,8 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         data['board'] as Map<String, dynamic>,
       );
       _elapsedSeconds = (data['elapsedSeconds'] as int?) ?? 0;
+      _revivedThisGame = (data['revivedThisGame'] as bool?) ?? false;
+      _lossRecorded = false;
       return _board.status == MinesweeperStatus.playing;
     } catch (_) {
       return false;
@@ -89,6 +95,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         'config': _config.toJson(),
         'board': _board.toJson(),
         'elapsedSeconds': _elapsedSeconds,
+        'revivedThisGame': _revivedThisGame,
       });
     } else if (_board.status == MinesweeperStatus.won ||
         _board.status == MinesweeperStatus.lost) {
@@ -98,6 +105,10 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
 
   @override
   void dispose() {
+    if (_board.status == MinesweeperStatus.lost && !_lossRecorded) {
+      _lossRecorded = true;
+      StorageService.instance.recordLoss(_config.recordKey);
+    }
     _persistBoard();
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
@@ -113,8 +124,11 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
   }
 
   void _startNewGame([MinesweeperConfig? config]) {
-    // If abandoning an actively played board, record it honestly as a loss.
-    if (_board.status == MinesweeperStatus.playing &&
+    // Record loss if exiting a lost board or abandoning an actively played board.
+    if (_board.status == MinesweeperStatus.lost && !_lossRecorded) {
+      _lossRecorded = true;
+      StorageService.instance.recordLoss(_config.recordKey);
+    } else if (_board.status == MinesweeperStatus.playing &&
         (_board.revealedCount > _board.preRevealedCount + 1 ||
             _board.flagCount > 0)) {
       StorageService.instance.recordLoss(_config.recordKey);
@@ -128,6 +142,8 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
       _elapsedSeconds = 0;
       _pressedCell = null;
       _longPressFired = false;
+      _revivedThisGame = false;
+      _lossRecorded = false;
       _clearHint();
     });
     if (_config.variant != MinesweeperVariant.classic) {
@@ -320,7 +336,8 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     if (_board.status == MinesweeperStatus.lost) {
       HapticService.heavy();
       _clockTimer?.cancel();
-      await StorageService.instance.recordLoss(_config.recordKey);
+      // Loss recording is deferred until the player peeks all mines, restarts, or leaves,
+      // so spending 1 ◆ to undo the explosion won't falsely count as a loss.
     } else if (_board.status == MinesweeperStatus.won) {
       HapticService.medium();
       _clockTimer?.cancel();
@@ -343,11 +360,15 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                     ? 2
                     : 1,
       };
-      final earned = CurrencyService.rewardForPuzzle(
-        tier: tier,
-        isNewBest: outcome.isNewBest,
-      );
-      await CurrencyService.instance.award(earned);
+      final earned = _revivedThisGame
+          ? 0
+          : CurrencyService.rewardForPuzzle(
+              tier: tier,
+              isNewBest: outcome.isNewBest,
+            );
+      if (earned > 0) {
+        await CurrencyService.instance.award(earned);
+      }
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -364,6 +385,35 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
     } else {
       HapticService.light();
     }
+  }
+
+  Future<void> _undoExplosion() async {
+    if (!_board.canUndoExplosion) return;
+    final paid = await CurrencyService.instance.spend(1);
+    if (!paid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('灵感点不足，通关任意小游戏即可获取 ◆')),
+      );
+      return;
+    }
+    HapticService.medium();
+    setState(() {
+      _board.undoExplosion();
+      _revivedThisGame = true;
+      _clearHint();
+    });
+    _startClock();
+    _persistBoard();
+  }
+
+  void _revealAllMinesOnLoss() {
+    if (!_lossRecorded) {
+      _lossRecorded = true;
+      StorageService.instance.recordLoss(_config.recordKey);
+    }
+    HapticService.selection();
+    setState(() => _board.revealAllMines());
   }
 
   Future<void> _openHintSheet() async {
@@ -581,6 +631,25 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                       : '--:--',
                 ),
                 const Spacer(),
+                if (_revivedThisGame &&
+                    _board.status == MinesweeperStatus.playing)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: cs.outlineVariant),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      '无收益',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 if (_board.status == MinesweeperStatus.playing &&
                     _board.maxLogicTier >= 2)
                   Container(
@@ -694,6 +763,140 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => setState(_clearHint),
                                 icon: const Icon(Icons.close_rounded, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_board.status == MinesweeperStatus.lost &&
+                      _board.canUndoExplosion)
+                    Positioned(
+                      bottom: 12,
+                      left: 12,
+                      right: 12,
+                      child: Material(
+                        elevation: 5,
+                        color: cs.surfaceContainerLowest,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                          side: BorderSide(color: cs.error, width: 1.4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: cs.error,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '踩到地雷',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: cs.error,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '余额 ◆ ${CurrencyService.instance.balance}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '消耗 1 ◆ 撤回此步继续游戏（本局通关不获得灵感点收益）',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                        ),
+                                      ),
+                                      onPressed:
+                                          CurrencyService.instance.balance >= 1
+                                              ? _undoExplosion
+                                              : null,
+                                      child: const Text(
+                                        '撤回一步 · -1 ◆',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                    onPressed: _revealAllMinesOnLoss,
+                                    child: const Text(
+                                      '看全盘',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      HapticService.light();
+                                      _startNewGame();
+                                    },
+                                    child: const Text(
+                                      '重开',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

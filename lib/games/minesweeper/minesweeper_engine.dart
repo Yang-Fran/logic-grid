@@ -324,9 +324,13 @@ class MinesweeperBoard {
   final List<bool> flagged;
   MinesweeperStatus status;
   int? explodedIndex;
+  List<bool>? _preLossRevealed;
   final bool isNoGuessVerified;
   final int preRevealedCount;
   final int maxLogicTier;
+
+  bool get canUndoExplosion =>
+      status == MinesweeperStatus.lost && _preLossRevealed != null;
 
   int get totalCells => rows * cols;
   int indexOf(int r, int c) => r * cols + c;
@@ -442,17 +446,38 @@ class MinesweeperBoard {
     if (revealed[idx] || flagged[idx]) return false;
 
     if (mines[idx]) {
+      _preLossRevealed = List<bool>.from(revealed);
       explodedIndex = idx;
+      revealed[idx] = true;
       status = MinesweeperStatus.lost;
-      for (var i = 0; i < totalCells; i++) {
-        if (mines[i]) revealed[i] = true;
-      }
       return true;
     }
 
     _floodReveal(r, c);
     _checkWin();
     return true;
+  }
+
+  /// Undoes the fatal reveal/chord step so the player can keep playing
+  /// (without spoiling unrevealed mines).
+  bool undoExplosion() {
+    if (!canUndoExplosion) return false;
+    final snap = _preLossRevealed!;
+    for (var i = 0; i < totalCells; i++) {
+      revealed[i] = snap[i];
+    }
+    _preLossRevealed = null;
+    explodedIndex = null;
+    status = MinesweeperStatus.playing;
+    return true;
+  }
+
+  /// Reveals all remaining mines on defeat and permanently disables undo.
+  void revealAllMines() {
+    _preLossRevealed = null;
+    for (var i = 0; i < totalCells; i++) {
+      if (mines[i]) revealed[i] = true;
+    }
   }
 
   bool chord(int r, int c) {
@@ -475,6 +500,7 @@ class MinesweeperBoard {
 
     if (adjFlags != adjacent[idx]) return false;
 
+    final preChordSnap = List<bool>.from(revealed);
     var changed = false;
     for (var dr = -1; dr <= 1; dr++) {
       for (var dc = -1; dc <= 1; dc++) {
@@ -485,7 +511,10 @@ class MinesweeperBoard {
         final nIdx = indexOf(nr, nc);
         if (!revealed[nIdx] && !flagged[nIdx]) {
           if (reveal(nr, nc)) changed = true;
-          if (status == MinesweeperStatus.lost) return true;
+          if (status == MinesweeperStatus.lost) {
+            _preLossRevealed = preChordSnap;
+            return true;
+          }
         }
       }
     }

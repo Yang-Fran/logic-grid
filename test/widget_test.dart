@@ -68,6 +68,17 @@ void main() {
       expect(hell.mineCount, 14);
       final hellHint = findLogicalHint(hell);
       expect(hellHint, isNotNull);
+
+      // Hitting a mine only reveals the exploded mine and allows 1-step undo
+      final mineIdx = classic.mines.indexOf(true);
+      expect(mineIdx, isNonNegative);
+      classic.reveal(mineIdx ~/ classic.cols, mineIdx % classic.cols);
+      expect(classic.status, MinesweeperStatus.lost);
+      expect(classic.canUndoExplosion, isTrue);
+      expect(classic.undoExplosion(), isTrue);
+      expect(classic.status, MinesweeperStatus.playing);
+      expect(classic.revealed[mineIdx], isFalse);
+      expect(classic.explodedIndex, isNull);
     });
 
     test('Nonogram + Slitherlink + Untangle engines work cleanly', () {
