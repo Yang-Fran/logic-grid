@@ -322,7 +322,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
       await showVictoryDialog(
         context,
         gameTitle: _screenTitle,
-        difficultyLabel: _config.displayBadge,
+        difficultyLabel:
+            '${_config.displayBadge} · ${game.puzzle.difficultyLabel} ${game.puzzle.difficultyScore}',
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
         extraMetricLabel: '评价',
@@ -604,20 +605,30 @@ class _NonogramScreenState extends State<NonogramScreen> {
                       ),
                     ),
                   )
-                else if (game != null && game.puzzle.maxLogicTier >= 2)
+                else if (game != null)
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      border: Border.all(color: cs.outlineVariant),
+                      color: game.puzzle.maxLogicTier >= 3
+                          ? cs.primary.withValues(alpha: 0.10)
+                          : null,
+                      border: Border.all(
+                        color: game.puzzle.maxLogicTier >= 3
+                            ? cs.primary.withValues(alpha: 0.45)
+                            : cs.outlineVariant,
+                      ),
                       borderRadius: BorderRadius.circular(3),
                     ),
                     child: Text(
-                      'L${game.puzzle.maxLogicTier}',
+                      '${game.puzzle.difficultyLabel} · ${game.puzzle.difficultyScore}',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: cs.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: game.puzzle.maxLogicTier >= 3
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
                       ),
                     ),
                   ),

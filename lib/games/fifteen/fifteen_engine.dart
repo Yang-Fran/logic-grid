@@ -57,7 +57,37 @@ class FifteenGameState {
       state.tapTile(size * size - 2);
       state.moves = 0;
     }
+    assert(state.isSolvable);
     return state;
+  }
+
+  /// Counts the number of inversion pairs among non-zero tiles.
+  static int countInversions(List<int> tiles) {
+    var inversions = 0;
+    for (var i = 0; i < tiles.length; i++) {
+      final a = tiles[i];
+      if (a == 0) continue;
+      for (var j = i + 1; j < tiles.length; j++) {
+        final b = tiles[j];
+        if (b != 0 && a > b) inversions++;
+      }
+    }
+    return inversions;
+  }
+
+  /// Solvability check using inversion parity and blank row offset:
+  /// - Odd width N: solvable iff inversion count is even.
+  /// - Even width N: solvable iff (inversions + blank distance from bottom row)
+  ///   is even (equivalently inversions + 1-indexed row from bottom is odd).
+  static bool checkSolvable(List<int> tiles, int size) {
+    if (tiles.length != size * size) return false;
+    final blank = tiles.indexOf(0);
+    if (blank < 0) return false;
+    final inv = countInversions(tiles);
+    if (size.isOdd) return inv.isEven;
+    final blankRow = blank ~/ size;
+    final blankDistFromBottom = size - 1 - blankRow;
+    return (inv + blankDistFromBottom).isEven;
   }
 
   final int size;
@@ -65,6 +95,8 @@ class FifteenGameState {
   int moves = 0;
 
   int get blankIndex => tiles.indexOf(0);
+
+  bool get isSolvable => checkSolvable(tiles, size);
 
   bool get isWon {
     for (var i = 0; i < tiles.length - 1; i++) {

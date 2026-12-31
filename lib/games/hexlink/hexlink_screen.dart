@@ -51,7 +51,8 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
   Offset _hexCenter(int pr, int pc, double r, Offset origin) {
     final w = math.sqrt(3) * r;
     final hStep = 1.5 * r;
-    final x = origin.dx + pc * w + (pr.isOdd ? w / 2 : 0) + w / 2;
+    // Board row is `pr - 1`; odd board rows shift right by half a hex width (odd-r).
+    final x = origin.dx + pc * w + ((pr - 1).isOdd ? w / 2 : 0) + w / 2;
     final y = origin.dy + pr * hStep + r;
     return Offset(x, y);
   }
@@ -71,11 +72,17 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
     return (r, origin);
   }
 
+  bool _isInsidePointyHex(Offset localPos, Offset center, double r) {
+    final dx = (localPos.dx - center.dx).abs();
+    final dy = (localPos.dy - center.dy).abs();
+    return dx <= (math.sqrt(3) / 2) * r && dy + dx / math.sqrt(3) <= r;
+  }
+
   Future<void> _onTap(Offset localPos, Size canvasSize) async {
     final (hexR, origin) = _layoutMetrics(canvasSize);
     int? hitR;
     int? hitC;
-    var bestDist = hexR * hexR * 1.1;
+    var bestDist = hexR * hexR;
 
     for (var r = 0; r < widget.config.rows; r++) {
       for (var c = 0; c < widget.config.cols; c++) {
@@ -83,7 +90,7 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
         final dx = localPos.dx - center.dx;
         final dy = localPos.dy - center.dy;
         final d2 = dx * dx + dy * dy;
-        if (d2 < bestDist) {
+        if (d2 < bestDist && _isInsidePointyHex(localPos, center, hexR)) {
           bestDist = d2;
           hitR = r;
           hitC = c;

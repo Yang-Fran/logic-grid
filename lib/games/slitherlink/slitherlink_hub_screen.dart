@@ -15,6 +15,8 @@ class SlitherlinkHubScreen extends StatefulWidget {
 }
 
 class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
+  SlitherlinkVariant _variant = SlitherlinkVariant.square;
+
   Future<void> _openPlay(SlitherlinkScreen screen) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => screen),
@@ -25,24 +27,40 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
   Future<void> _openCustomDialog() async {
     final result = await showDialog<SlitherlinkConfig>(
       context: context,
-      builder: (ctx) => const _CustomSlitherlinkDialog(),
+      builder: (ctx) => _variant == SlitherlinkVariant.hex
+          ? const _CustomHexSlitherlinkDialog()
+          : const _CustomSlitherlinkDialog(),
     );
     if (result != null) {
       await _openPlay(SlitherlinkScreen(initialConfig: result));
     }
   }
 
+  String _savedResumeLabel() {
+    final save = StorageService.instance.loadSave('slitherlink');
+    final rawCfg = save?['config'];
+    if (rawCfg is Map<String, dynamic>) {
+      try {
+        final cfg = SlitherlinkConfig.fromJson(rawCfg);
+        return '继续上次未完成的${cfg.variantLabel}残局';
+      } catch (_) {}
+    }
+    return '继续上次未完成的数回残局';
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final hasSave = StorageService.instance.hasSave('slitherlink');
-    final isCrossFirst = StorageService.instance.loadSlitherInputMode() == 'cross';
+    final isCrossFirst =
+        StorageService.instance.loadSlitherInputMode() == 'cross';
+    final activePresets = SlitherlinkConfig.presetsFor(_variant);
 
     var totalGames = 0;
     var totalWins = 0;
     var perfectWins = 0;
     var bestStreak = 0;
-    for (final p in SlitherlinkConfig.presets) {
+    for (final p in activePresets) {
       final r = StorageService.instance.getRecord(p.recordKey);
       totalGames += r.totalGames;
       totalWins += r.wins;
@@ -93,7 +111,9 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '沿点阵格线画出唯一闭合回路',
+                      _variant == SlitherlinkVariant.hex
+                          ? '在六边蜂窝格线上画出唯一闭合回路（0–5）'
+                          : '沿点阵格线画出唯一闭合回路（0–3）',
                       style: TextStyle(
                         fontSize: 13,
                         color: cs.onSurfaceVariant,
@@ -104,7 +124,45 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+
+          // Variant switcher: Classic Square (0-3) vs Hex Honeycomb (0-5)
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLow,
+              border: Border.all(color: cs.outlineVariant),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _VariantTab(
+                    label: '经典方格 (0–3)',
+                    selected: _variant == SlitherlinkVariant.square,
+                    onTap: () {
+                      if (_variant == SlitherlinkVariant.square) return;
+                      HapticService.selection();
+                      setState(() => _variant = SlitherlinkVariant.square);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: _VariantTab(
+                    label: '六边蜂窝 (0–5)',
+                    selected: _variant == SlitherlinkVariant.hex,
+                    onTap: () {
+                      if (_variant == SlitherlinkVariant.hex) return;
+                      HapticService.selection();
+                      setState(() => _variant = SlitherlinkVariant.hex);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // 3-column metrics
           Container(
@@ -154,15 +212,18 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                     Icon(Icons.play_arrow_rounded,
                         size: 20, color: cs.onPrimary),
                     const SizedBox(width: 8),
-                    Text(
-                      '继续上次未完成的数回残局',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: cs.onPrimary,
+                    Expanded(
+                      child: Text(
+                        _savedResumeLabel(),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onPrimary,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Text(
                       '继续',
                       style: TextStyle(
@@ -195,15 +256,15 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
             ),
             child: Column(
               children: [
-                for (var i = 0; i < SlitherlinkConfig.presets.length; i++) ...[
+                for (var i = 0; i < activePresets.length; i++) ...[
                   if (i > 0) Divider(height: 1, color: cs.outlineVariant),
                   _PresetRow(
-                    config: SlitherlinkConfig.presets[i],
+                    config: activePresets[i],
                     record: StorageService.instance
-                        .getRecord(SlitherlinkConfig.presets[i].recordKey),
+                        .getRecord(activePresets[i].recordKey),
                     onTap: () => _openPlay(
                       SlitherlinkScreen(
-                        initialConfig: SlitherlinkConfig.presets[i],
+                        initialConfig: activePresets[i],
                       ),
                     ),
                   ),
@@ -221,7 +282,9 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
                         Icon(Icons.tune_rounded, size: 18, color: cs.primary),
                         const SizedBox(width: 10),
                         Text(
-                          '自定义行列尺寸',
+                          _variant == SlitherlinkVariant.hex
+                              ? '自定义蜂窝半径'
+                              : '自定义行列尺寸',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -279,6 +342,45 @@ class _SlitherlinkHubScreenState extends State<SlitherlinkHubScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _VariantTab extends StatelessWidget {
+  const _VariantTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? cs.primary : Colors.transparent,
+      borderRadius: BorderRadius.circular(2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(2),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -343,7 +445,8 @@ class _CustomSlitherlinkDialogState extends State<_CustomSlitherlinkDialog> {
       backgroundColor: cs.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(3),
-        side: BorderSide(color: cs.onSurface.withValues(alpha: 0.25), width: 1.4),
+        side:
+            BorderSide(color: cs.onSurface.withValues(alpha: 0.25), width: 1.4),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -367,7 +470,8 @@ class _CustomSlitherlinkDialogState extends State<_CustomSlitherlinkDialog> {
                       const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
                     color: cs.primary.withValues(alpha: 0.12),
-                    border: Border.all(color: cs.primary.withValues(alpha: 0.4)),
+                    border:
+                        Border.all(color: cs.primary.withValues(alpha: 0.4)),
                     borderRadius: BorderRadius.circular(2),
                   ),
                   child: Text(
@@ -427,6 +531,145 @@ class _CustomSlitherlinkDialogState extends State<_CustomSlitherlinkDialog> {
                     ),
                     onPressed: () => Navigator.of(context).pop(
                       SlitherlinkConfig.custom(rows: _rows, cols: _cols),
+                    ),
+                    child: const Text(
+                      '开始对局',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomHexSlitherlinkDialog extends StatefulWidget {
+  const _CustomHexSlitherlinkDialog();
+
+  @override
+  State<_CustomHexSlitherlinkDialog> createState() =>
+      _CustomHexSlitherlinkDialogState();
+}
+
+class _CustomHexSlitherlinkDialogState
+    extends State<_CustomHexSlitherlinkDialog> {
+  int _radius = 3;
+  late final TextEditingController _radiusCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _radiusCtrl = TextEditingController(text: '$_radius');
+  }
+
+  @override
+  void dispose() {
+    _radiusCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setRadius(int v) {
+    setState(() {
+      _radius = v.clamp(2, 6);
+      final s = '$_radius';
+      if (_radiusCtrl.text != s) {
+        _radiusCtrl.value = TextEditingValue(
+          text: s,
+          selection: TextSelection.collapsed(offset: s.length),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cells = 3 * _radius * (_radius + 1) + 1;
+    return Dialog(
+      backgroundColor: cs.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(3),
+        side:
+            BorderSide(color: cs.onSurface.withValues(alpha: 0.25), width: 1.4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '自定义六边蜂窝',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.12),
+                    border:
+                        Border.all(color: cs.primary.withValues(alpha: 0.4)),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: Text(
+                    '半径 $_radius · $cells格',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: cs.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _HardSliderInputRow(
+              label: '蜂窝半径',
+              min: 2,
+              max: 6,
+              value: _radius,
+              controller: _radiusCtrl,
+              onChanged: _setRadius,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: cs.outlineVariant),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(
+                      SlitherlinkConfig.hexCustom(radius: _radius),
                     ),
                     child: const Text(
                       '开始对局',

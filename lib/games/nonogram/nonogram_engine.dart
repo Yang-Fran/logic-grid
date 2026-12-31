@@ -244,6 +244,80 @@ enum AxisLock {
   vertical,
 }
 
+class NonogramDifficultyRating {
+  const NonogramDifficultyRating({
+    required this.score,
+    required this.label,
+    required this.maxLogicTier,
+    required this.propagationPasses,
+    required this.lookaheadSteps,
+    required this.maxLookaheadDepth,
+    required this.bottleneckIndex,
+    required this.clueComplexity,
+  });
+
+  /// Standardized puzzle rating on an 800–2400 scale.
+  final int score;
+
+  /// Concise Chinese difficulty tier label (入门 / 标准 / 进阶 / 硬核 / 大师 / 宗师).
+  final String label;
+
+  /// Highest logical deduction tier required:
+  /// 1 = single-line pass, 2 = iterative cross-line, 3 = 1-step contradiction.
+  final int maxLogicTier;
+
+  /// Total constraint propagation passes needed to solve the board.
+  final int propagationPasses;
+
+  /// Number of L3 1-step contradiction deductions needed (0 for pure L1/L2).
+  final int lookaheadSteps;
+
+  /// Maximum propagation rounds inside a successful L3 contradiction trace.
+  final int maxLookaheadDepth;
+
+  /// Normalized per-pass information-gain bottleneck in [0.0, 1.0].
+  final double bottleneckIndex;
+
+  /// Normalized human clue cognitive complexity in [0.0, 1.0].
+  final double clueComplexity;
+
+  static String labelForScore(int score) {
+    if (score < 1050) return '入门';
+    if (score < 1300) return '标准';
+    if (score < 1600) return '进阶';
+    if (score < 1900) return '硬核';
+    if (score < 2150) return '大师';
+    return '宗师';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'score': score,
+        'label': label,
+        'maxLogicTier': maxLogicTier,
+        'propagationPasses': propagationPasses,
+        'lookaheadSteps': lookaheadSteps,
+        'maxLookaheadDepth': maxLookaheadDepth,
+        'bottleneckIndex': bottleneckIndex,
+        'clueComplexity': clueComplexity,
+      };
+
+  factory NonogramDifficultyRating.fromJson(Map<String, dynamic> json) {
+    final score = ((json['score'] as num?)?.round() ?? 1000).clamp(800, 2400);
+    return NonogramDifficultyRating(
+      score: score,
+      label: (json['label'] as String?) ?? labelForScore(score),
+      maxLogicTier: (json['maxLogicTier'] as int?) ?? 1,
+      propagationPasses: (json['propagationPasses'] as int?) ?? 1,
+      lookaheadSteps: (json['lookaheadSteps'] as int?) ?? 0,
+      maxLookaheadDepth: (json['maxLookaheadDepth'] as int?) ?? 0,
+      bottleneckIndex: ((json['bottleneckIndex'] as num?)?.toDouble() ?? 0.0)
+          .clamp(0.0, 1.0),
+      clueComplexity: ((json['clueComplexity'] as num?)?.toDouble() ?? 0.0)
+          .clamp(0.0, 1.0),
+    );
+  }
+}
+
 class NonogramPuzzle {
   NonogramPuzzle({
     required this.rows,
@@ -254,7 +328,32 @@ class NonogramPuzzle {
     this.isLineSolvable = true,
     this.maxLogicTier = 1,
     this.solveRounds = 1,
-  });
+    NonogramDifficultyRating? rating,
+  }) : rating = rating ??
+            NonogramDifficultyRating(
+              score: _fallbackRatingScore(
+                rows: rows,
+                cols: cols,
+                maxLogicTier: maxLogicTier,
+                solveRounds: solveRounds,
+              ),
+              label: NonogramDifficultyRating.labelForScore(
+                _fallbackRatingScore(
+                  rows: rows,
+                  cols: cols,
+                  maxLogicTier: maxLogicTier,
+                  solveRounds: solveRounds,
+                ),
+              ),
+              maxLogicTier: maxLogicTier,
+              propagationPasses: solveRounds,
+              lookaheadSteps: maxLogicTier >= 3 ? 1 : 0,
+              maxLookaheadDepth: maxLogicTier >= 3 ? 2 : 0,
+              bottleneckIndex: maxLogicTier >= 3
+                  ? 0.72
+                  : (solveRounds >= 4 ? 0.45 : 0.20),
+              clueComplexity: maxLogicTier >= 3 ? 0.55 : 0.25,
+            );
 
   final int rows;
   final int cols;
@@ -264,6 +363,10 @@ class NonogramPuzzle {
   final bool isLineSolvable;
   final int maxLogicTier;
   final int solveRounds;
+  final NonogramDifficultyRating rating;
+
+  int get difficultyScore => rating.score;
+  String get difficultyLabel => rating.label;
 
   int get maxRowClueCount {
     var m = 1;
@@ -290,26 +393,65 @@ class NonogramPuzzle {
         'isLineSolvable': isLineSolvable,
         'maxLogicTier': maxLogicTier,
         'solveRounds': solveRounds,
+        'rating': rating.toJson(),
       };
 
   factory NonogramPuzzle.fromJson(Map<String, dynamic> json) {
+    final rows = json['rows'] as int;
+    final cols = json['cols'] as int;
+    final rowClues = [
+      for (final row in (json['rowClues'] as List))
+        [for (final n in (row as List)) n as int],
+    ];
+    final colClues = [
+      for (final col in (json['colClues'] as List))
+        [for (final n in (col as List)) n as int],
+    ];
+    final solution = [for (final s in (json['solution'] as List)) s == 1];
+    final isLineSolvable = (json['isLineSolvable'] as bool?) ?? true;
+    final maxLogicTier = (json['maxLogicTier'] as int?) ?? 1;
+    final solveRounds = (json['solveRounds'] as int?) ?? 1;
+
+    final rawRating = json['rating'];
+    final rating = rawRating is Map<String, dynamic>
+        ? NonogramDifficultyRating.fromJson(rawRating)
+        : evaluateNonogramDifficulty(
+            rows: rows,
+            cols: cols,
+            rowClues: rowClues,
+            colClues: colClues,
+            solution: solution,
+            allowLookahead: !isLineSolvable || maxLogicTier >= 3,
+          );
+
     return NonogramPuzzle(
-      rows: json['rows'] as int,
-      cols: json['cols'] as int,
-      rowClues: [
-        for (final row in (json['rowClues'] as List))
-          [for (final n in (row as List)) n as int],
-      ],
-      colClues: [
-        for (final col in (json['colClues'] as List))
-          [for (final n in (col as List)) n as int],
-      ],
-      solution: [for (final s in (json['solution'] as List)) s == 1],
-      isLineSolvable: (json['isLineSolvable'] as bool?) ?? true,
-      maxLogicTier: (json['maxLogicTier'] as int?) ?? 1,
-      solveRounds: (json['solveRounds'] as int?) ?? 1,
+      rows: rows,
+      cols: cols,
+      rowClues: rowClues,
+      colClues: colClues,
+      solution: solution,
+      isLineSolvable: isLineSolvable,
+      maxLogicTier: maxLogicTier,
+      solveRounds: solveRounds,
+      rating: rating,
     );
   }
+}
+
+int _fallbackRatingScore({
+  required int rows,
+  required int cols,
+  required int maxLogicTier,
+  required int solveRounds,
+}) {
+  final tierBase = switch (maxLogicTier) {
+    >= 3 => 1760,
+    2 => 1220,
+    _ => 920,
+  };
+  final passBonus = min(220, solveRounds * 38);
+  final sizeBonus = min(140, max(0, ((sqrt(rows * cols) - 5.0) * 14.0).round()));
+  return (tierBase + passBonus + sizeBonus).clamp(800, 2400);
 }
 
 class NonogramGameState {
@@ -918,17 +1060,159 @@ class _SolveReport {
     required this.total,
     required this.rounds,
     required this.round1Solved,
+    required this.passGains,
     required this.maxLogicTier,
+    required this.lookaheadSteps,
+    required this.maxLookaheadDepth,
+    required this.matchesSolution,
   });
 
   final int solved;
   final int total;
   final int rounds;
   final int round1Solved;
+  final List<int> passGains;
   final int maxLogicTier;
+  final int lookaheadSteps;
+  final int maxLookaheadDepth;
+  final bool matchesSolution;
 
-  bool get isComplete => solved == total;
+  bool get isComplete => solved == total && matchesSolution;
   double get round1Ratio => total == 0 ? 0 : round1Solved / total;
+}
+
+/// Verifies from an empty board that [puzzle] can be solved to its exact
+/// unique [NonogramPuzzle.solution] using only pure logic (L1/L2 line DP,
+/// plus optional L3 1-step contradiction probing — zero guessing).
+bool verifyNonogramPureLogic(
+  NonogramPuzzle puzzle, {
+  bool allowLookahead = true,
+}) {
+  final report = _evaluatePuzzle(
+    rows: puzzle.rows,
+    cols: puzzle.cols,
+    rowClues: puzzle.rowClues,
+    colClues: puzzle.colClues,
+    expectedSolution: puzzle.solution,
+    allowLookahead: allowLookahead,
+    maxLookaheadProbes: 600,
+  );
+  return report.isComplete;
+}
+
+/// Evaluates a Nonogram puzzle's structured difficulty rating (800–2400).
+NonogramDifficultyRating evaluateNonogramDifficulty({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+  List<bool>? solution,
+  bool allowLookahead = true,
+}) {
+  final human = _computeHumanMetrics(
+    rows: rows,
+    cols: cols,
+    rowClues: rowClues,
+    colClues: colClues,
+  );
+  final report = _evaluatePuzzle(
+    rows: rows,
+    cols: cols,
+    rowClues: rowClues,
+    colClues: colClues,
+    expectedSolution: solution,
+    allowLookahead: allowLookahead,
+    maxLookaheadProbes: 480,
+  );
+  return _buildDifficultyRating(
+    rows: rows,
+    cols: cols,
+    report: report,
+    human: human,
+  );
+}
+
+NonogramDifficultyRating _buildDifficultyRating({
+  required int rows,
+  required int cols,
+  required _SolveReport report,
+  required _HumanMetrics human,
+}) {
+  final total = max(1, rows * cols);
+  final passes = max(1, report.rounds);
+
+  // 1. Per-pass information-gain bottleneck index in [0.0, 1.0]:
+  //    combines opening scarcity (low pass-1 coverage), narrowest choke-point
+  //    pass gain, and average pass pace.
+  final openingScarcity = (1.0 - report.round1Ratio).clamp(0.0, 1.0);
+  double minPassGainRatio;
+  if (report.passGains.isEmpty) {
+    minPassGainRatio = 0.0;
+  } else if (report.passGains.length == 1) {
+    minPassGainRatio = report.passGains.first / total;
+  } else {
+    // Exclude the final mop-up pass when measuring the tightest mid-game choke
+    var minGain = total;
+    for (var i = 0; i < report.passGains.length - 1; i++) {
+      if (report.passGains[i] < minGain) minGain = report.passGains[i];
+    }
+    minPassGainRatio = minGain / total;
+  }
+  final chokeScore = (1.0 - (minPassGainRatio * 6.0).clamp(0.0, 1.0));
+  final avgGainRatio = 1.0 / passes;
+  final paceScore = (1.0 - (avgGainRatio * 3.0).clamp(0.0, 1.0));
+  final bottleneckIndex =
+      (0.45 * openingScarcity + 0.35 * chokeScore + 0.20 * paceScore)
+          .clamp(0.0, 1.0);
+
+  // 2. Human clue cognitive complexity in [0.0, 1.0]
+  final lineCount = max(1, rows + cols);
+  final runFactor = ((human.avgRuns - 1.0) / 2.2).clamp(0.0, 1.0);
+  final tightFactor =
+      (human.tightZeroOverlapLines / lineCount * 2.5).clamp(0.0, 1.0);
+  final scarcityFactor =
+      (1.0 - (human.simpleOverlapRatio * 2.2).clamp(0.0, 1.0));
+  final memFactor = (human.highMemoryLines / lineCount * 4.0).clamp(0.0, 1.0);
+  final clueComplexity = (0.35 * runFactor +
+          0.30 * tightFactor +
+          0.25 * scarcityFactor +
+          0.10 * memFactor)
+      .clamp(0.0, 1.0);
+
+  // 3. Standardized Elo-like difficulty score (800–2400)
+  final tierScore = switch (report.maxLogicTier) {
+    >= 3 => 420.0,
+    2 => 150.0,
+    _ => 20.0,
+  };
+  final passScore = min(260.0, log(1 + passes) * 115.0);
+  final bottleneckScore = bottleneckIndex * 280.0;
+  final lookaheadScore = report.lookaheadSteps > 0
+      ? min(220.0, log(1 + report.lookaheadSteps) * 125.0) +
+          min(120.0, report.maxLookaheadDepth * 24.0)
+      : 0.0;
+  final clueScore = clueComplexity * 180.0;
+  final sizeScore = min(160.0, max(0.0, (sqrt(total) - 5.0) * 16.0));
+
+  final rawScore = 780.0 +
+      tierScore +
+      passScore +
+      bottleneckScore +
+      lookaheadScore +
+      clueScore +
+      sizeScore;
+  final score = rawScore.round().clamp(800, 2400);
+
+  return NonogramDifficultyRating(
+    score: score,
+    label: NonogramDifficultyRating.labelForScore(score),
+    maxLogicTier: report.maxLogicTier,
+    propagationPasses: passes,
+    lookaheadSteps: report.lookaheadSteps,
+    maxLookaheadDepth: report.maxLookaheadDepth,
+    bottleneckIndex: double.parse(bottleneckIndex.toStringAsFixed(3)),
+    clueComplexity: double.parse(clueComplexity.toStringAsFixed(3)),
+  );
 }
 
 /// Generates a spatially correlated binary grid so clues form natural,
@@ -1110,26 +1394,38 @@ NonogramPuzzle generateNonogramSync(
   final cols = config.cols;
   final total = rows * cols;
   final rng = Random(seed ?? DateTime.now().microsecondsSinceEpoch);
+  final sw = Stopwatch()..start();
 
   NonogramPuzzle? bestCandidate;
   var bestScore = -1e9;
 
-  final maxAttempts = switch (config.variant) {
-    NonogramVariant.classic => 140,
-    NonogramVariant.endgame => 240,
-  };
+  final isEndgame = config.variant == NonogramVariant.endgame;
+  final maxAttempts = isEndgame ? (total <= 64 ? 260 : 140) : 140;
+  final softBudgetMs = isEndgame ? 600 : 350;
+  final lookaheadProbeCap = total <= 64 ? 480 : 220;
 
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
+    if (bestCandidate != null && sw.elapsedMilliseconds >= softBudgetMs) {
+      break;
+    }
+
     final density = switch (config.variant) {
       NonogramVariant.classic => 0.48 + rng.nextDouble() * 0.14,
-      NonogramVariant.endgame => 0.38 + rng.nextDouble() * 0.14,
+      NonogramVariant.endgame => total <= 64
+          ? 0.38 + rng.nextDouble() * 0.14
+          : 0.44 + rng.nextDouble() * 0.14,
+    };
+
+    final smoothing = switch (config.variant) {
+      NonogramVariant.classic => 1,
+      NonogramVariant.endgame => total <= 64 ? 0 : (attempt.isOdd ? 1 : 0),
     };
 
     final grid = _generateClusteredGrid(
       rows: rows,
       cols: cols,
       targetDensity: density,
-      smoothingPasses: config.variant == NonogramVariant.classic ? 1 : 0,
+      smoothingPasses: smoothing,
       rng: rng,
     );
 
@@ -1158,7 +1454,7 @@ NonogramPuzzle generateNonogramSync(
     );
 
     // Hard full-line cap: never allow walls of 100%-filled lines!
-    final maxFull = config.variant == NonogramVariant.endgame ? 0 : 1;
+    final maxFull = isEndgame ? 0 : 1;
     if (human.fullLines > maxFull) continue;
 
     final report = _evaluatePuzzle(
@@ -1166,10 +1462,20 @@ NonogramPuzzle generateNonogramSync(
       cols: cols,
       rowClues: rowClues,
       colClues: colClues,
-      allowLookahead: config.variant == NonogramVariant.endgame,
+      expectedSolution: grid,
+      allowLookahead: isEndgame,
+      maxLookaheadProbes: lookaheadProbeCap,
     );
 
+    // Strict 100% pure-logic unique-solution gate (zero guessing!)
     if (!report.isComplete) continue;
+
+    final rating = _buildDifficultyRating(
+      rows: rows,
+      cols: cols,
+      report: report,
+      human: human,
+    );
 
     final puzzle = NonogramPuzzle(
       rows: rows,
@@ -1180,6 +1486,7 @@ NonogramPuzzle generateNonogramSync(
       isLineSolvable: report.maxLogicTier <= 2,
       maxLogicTier: report.maxLogicTier,
       solveRounds: report.rounds,
+      rating: rating,
     );
 
     final double score;
@@ -1187,7 +1494,7 @@ NonogramPuzzle generateNonogramSync(
       case NonogramVariant.classic:
         // Classic: 2–5 opening overlap lines (scaled slightly for 5x5),
         // <= 1 full line, zero high-memory sandstorm lines, >= 2 cross-line rounds.
-        final minOverlap = total <= 25 ? 2 : 2;
+        const minOverlap = 2;
         final maxOverlap = total <= 25 ? 4 : 5;
         final overlapDist = human.overlapLines < minOverlap
             ? (minOverlap - human.overlapLines) * 18.0
@@ -1211,14 +1518,18 @@ NonogramPuzzle generateNonogramSync(
           return puzzle;
         }
       case NonogramVariant.endgame:
-        // Endgame: small hard board (5x5 / 6x6 / 8x8), zero full lines,
-        // minimal freebie overlap, strongly prefers L3 lookahead or deep L2 squeezing.
-        final l3Bonus = report.maxLogicTier >= 3 ? 80.0 : 0.0;
+        // Endgame: zero full lines, minimal freebie overlap, strongly prefers
+        // 100% pure-logic L3 contradiction or high-bottleneck L2 squeezing.
+        final l3Bonus = report.maxLogicTier >= 3 ? 110.0 : 0.0;
         score = l3Bonus +
-            report.rounds * 15.0 +
+            rating.bottleneckIndex * 65.0 +
+            report.rounds * 12.0 +
             human.tightZeroOverlapLines * 12.0 -
             human.overlapLines * 18.0;
-        if (report.maxLogicTier >= 3 && human.overlapLines <= 1) {
+        final targetScore = total <= 64 ? 1680 : 1780;
+        if (report.maxLogicTier >= 3 &&
+            human.overlapLines <= 1 &&
+            rating.score >= targetScore) {
           return puzzle;
         }
     }
@@ -1231,9 +1542,15 @@ NonogramPuzzle generateNonogramSync(
 
   if (bestCandidate != null) return bestCandidate;
 
-  // Guaranteed fallback: slightly higher density line-solvable board
-  for (var attempt = 0; attempt < 80; attempt++) {
-    final grid = List<bool>.generate(total, (_) => rng.nextDouble() < 0.62);
+  // Guaranteed pure-logic fallback: higher-density solvable board
+  for (var attempt = 0; attempt < 90; attempt++) {
+    final grid = _generateClusteredGrid(
+      rows: rows,
+      cols: cols,
+      targetDensity: 0.60,
+      smoothingPasses: 1,
+      rng: rng,
+    );
     final rowClues = <List<int>>[
       for (var r = 0; r < rows; r++)
         _extractRuns(cols, (c) => grid[r * cols + c]),
@@ -1247,39 +1564,84 @@ NonogramPuzzle generateNonogramSync(
       cols: cols,
       rowClues: rowClues,
       colClues: colClues,
-      allowLookahead: false,
+      expectedSolution: grid,
+      allowLookahead: isEndgame,
+      maxLookaheadProbes: 120,
     );
     if (report.isComplete) {
+      final human = _computeHumanMetrics(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+      );
+      final rating = _buildDifficultyRating(
+        rows: rows,
+        cols: cols,
+        report: report,
+        human: human,
+      );
       return NonogramPuzzle(
         rows: rows,
         cols: cols,
         rowClues: rowClues,
         colClues: colClues,
         solution: grid,
-        isLineSolvable: true,
+        isLineSolvable: report.maxLogicTier <= 2,
         maxLogicTier: report.maxLogicTier,
         solveRounds: report.rounds,
+        rating: rating,
       );
     }
   }
 
-  // Deterministic trivial fallback (should virtually never trigger)
-  final grid = List<bool>.generate(total, (i) => (i ~/ cols + i % cols).isEven);
+  // Deterministic mathematically proven 100% L1/L2 uniquely solvable staircase
+  // (replaces previous even-grid ambiguous checkerboard fallback).
+  final grid = List<bool>.generate(total, (i) {
+    final r = i ~/ cols;
+    final c = i % cols;
+    if (r == 0 || c == 0) return true;
+    final span = max(1, cols - ((r * cols) ~/ rows));
+    return c < span;
+  });
+  final rowClues = <List<int>>[
+    for (var r = 0; r < rows; r++)
+      _extractRuns(cols, (c) => grid[r * cols + c]),
+  ];
+  final colClues = <List<int>>[
+    for (var c = 0; c < cols; c++)
+      _extractRuns(rows, (r) => grid[r * cols + c]),
+  ];
+  final report = _evaluatePuzzle(
+    rows: rows,
+    cols: cols,
+    rowClues: rowClues,
+    colClues: colClues,
+    expectedSolution: grid,
+    allowLookahead: false,
+  );
+  final human = _computeHumanMetrics(
+    rows: rows,
+    cols: cols,
+    rowClues: rowClues,
+    colClues: colClues,
+  );
+  final rating = _buildDifficultyRating(
+    rows: rows,
+    cols: cols,
+    report: report,
+    human: human,
+  );
   return NonogramPuzzle(
     rows: rows,
     cols: cols,
-    rowClues: [
-      for (var r = 0; r < rows; r++)
-        _extractRuns(cols, (c) => grid[r * cols + c]),
-    ],
-    colClues: [
-      for (var c = 0; c < cols; c++)
-        _extractRuns(rows, (r) => grid[r * cols + c]),
-    ],
+    rowClues: rowClues,
+    colClues: colClues,
     solution: grid,
     isLineSolvable: true,
-    maxLogicTier: 1,
-    solveRounds: 1,
+    maxLogicTier: report.maxLogicTier,
+    solveRounds: report.rounds,
+    rating: rating,
   );
 }
 
@@ -1288,7 +1650,9 @@ _SolveReport _evaluatePuzzle({
   required int cols,
   required List<List<int>> rowClues,
   required List<List<int>> colClues,
+  List<bool>? expectedSolution,
   required bool allowLookahead,
+  int maxLookaheadProbes = 480,
 }) {
   final total = rows * cols;
   final state = List<int>.filled(total, -1);
@@ -1300,6 +1664,7 @@ _SolveReport _evaluatePuzzle({
   var solved = 0;
   var rounds = 0;
   var round1Solved = 0;
+  final passGains = <int>[];
 
   bool runLinePass() {
     var progressed = false;
@@ -1346,11 +1711,23 @@ _SolveReport _evaluatePuzzle({
     return progressed;
   }
 
+  bool verifyMatchesSolution() {
+    if (solved != total) return false;
+    if (expectedSolution == null) return true;
+    if (expectedSolution.length != total) return false;
+    for (var i = 0; i < total; i++) {
+      if ((state[i] == 1) != expectedSolution[i]) return false;
+    }
+    return true;
+  }
+
   while (solved >= 0 && solved < total) {
     final before = solved;
     if (!runLinePass()) break;
     rounds++;
-    if (rounds == 1) round1Solved = solved - before;
+    final gain = solved - before;
+    passGains.add(gain);
+    if (rounds == 1) round1Solved = gain;
   }
 
   if (solved < 0) {
@@ -1359,7 +1736,11 @@ _SolveReport _evaluatePuzzle({
       total: total,
       rounds: rounds,
       round1Solved: 0,
+      passGains: passGains,
       maxLogicTier: 1,
+      lookaheadSteps: 0,
+      maxLookaheadDepth: 0,
+      matchesSolution: false,
     );
   }
 
@@ -1369,7 +1750,11 @@ _SolveReport _evaluatePuzzle({
       total: total,
       rounds: rounds,
       round1Solved: round1Solved,
-      maxLogicTier: rounds <= 2 ? 1 : 2,
+      passGains: passGains,
+      maxLogicTier: rounds <= 1 ? 1 : 2,
+      lookaheadSteps: 0,
+      maxLookaheadDepth: 0,
+      matchesSolution: verifyMatchesSolution(),
     );
   }
 
@@ -1379,55 +1764,95 @@ _SolveReport _evaluatePuzzle({
       total: total,
       rounds: rounds,
       round1Solved: round1Solved,
+      passGains: passGains,
       maxLogicTier: 2,
+      lookaheadSteps: 0,
+      maxLookaheadDepth: 0,
+      matchesSolution: false,
     );
   }
 
   // L3: 1-step contradiction probing (guarantees unique solution without guessing!)
-  var usedLookahead = false;
+  var lookaheadSteps = 0;
+  var maxLookaheadDepth = 0;
+  var probesUsed = 0;
   var lookaheadProgress = true;
-  while (lookaheadProgress && solved < total) {
+
+  while (lookaheadProgress &&
+      solved >= 0 &&
+      solved < total &&
+      probesUsed < maxLookaheadProbes) {
     lookaheadProgress = false;
     for (var idx = 0; idx < total; idx++) {
       if (state[idx] != -1) continue;
+      if (probesUsed >= maxLookaheadProbes) break;
 
+      probesUsed++;
       final try1 = List<int>.from(state)..[idx] = 1;
-      final res1 = _propagateLines(
+      final trace1 = _probeContradictionTrace(
         rows: rows,
         cols: cols,
         rowClues: rowClues,
         colClues: colClues,
         state: try1,
       );
-      if (res1 < 0) {
+      if (trace1 != null) {
         state[idx] = 0;
         solved++;
-        usedLookahead = true;
+        lookaheadSteps++;
+        if (trace1.rounds > maxLookaheadDepth) {
+          maxLookaheadDepth = trace1.rounds;
+        }
         rowDirty[idx ~/ cols] = true;
         colDirty[idx % cols] = true;
-        while (solved >= 0 && solved < total && runLinePass()) {
+        var extraGain = 1;
+        while (solved >= 0 && solved < total) {
+          final before = solved;
+          if (!runLinePass()) break;
           rounds++;
+          final gain = solved - before;
+          passGains.add(gain + extraGain);
+          extraGain = 0;
+        }
+        if (extraGain > 0) {
+          rounds++;
+          passGains.add(extraGain);
         }
         lookaheadProgress = true;
         break;
       }
 
+      if (probesUsed >= maxLookaheadProbes) break;
+      probesUsed++;
       final try0 = List<int>.from(state)..[idx] = 0;
-      final res0 = _propagateLines(
+      final trace0 = _probeContradictionTrace(
         rows: rows,
         cols: cols,
         rowClues: rowClues,
         colClues: colClues,
         state: try0,
       );
-      if (res0 < 0) {
+      if (trace0 != null) {
         state[idx] = 1;
         solved++;
-        usedLookahead = true;
+        lookaheadSteps++;
+        if (trace0.rounds > maxLookaheadDepth) {
+          maxLookaheadDepth = trace0.rounds;
+        }
         rowDirty[idx ~/ cols] = true;
         colDirty[idx % cols] = true;
-        while (solved >= 0 && solved < total && runLinePass()) {
+        var extraGain = 1;
+        while (solved >= 0 && solved < total) {
+          final before = solved;
+          if (!runLinePass()) break;
           rounds++;
+          final gain = solved - before;
+          passGains.add(gain + extraGain);
+          extraGain = 0;
+        }
+        if (extraGain > 0) {
+          rounds++;
+          passGains.add(extraGain);
         }
         lookaheadProgress = true;
         break;
@@ -1440,7 +1865,11 @@ _SolveReport _evaluatePuzzle({
     total: total,
     rounds: rounds,
     round1Solved: round1Solved,
-    maxLogicTier: usedLookahead ? 3 : 2,
+    passGains: passGains,
+    maxLogicTier: lookaheadSteps > 0 ? 3 : 2,
+    lookaheadSteps: lookaheadSteps,
+    maxLookaheadDepth: maxLookaheadDepth,
+    matchesSolution: verifyMatchesSolution(),
   );
 }
 

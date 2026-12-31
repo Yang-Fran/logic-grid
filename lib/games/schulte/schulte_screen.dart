@@ -4,230 +4,13 @@ import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/game_icons.dart';
 import '../../widgets/game_modals.dart';
 import 'schulte_engine.dart';
 
-class SchulteHubScreen extends StatefulWidget {
-  const SchulteHubScreen({super.key});
-
-  @override
-  State<SchulteHubScreen> createState() => _SchulteHubScreenState();
-}
-
-class _SchulteHubScreenState extends State<SchulteHubScreen> {
-  Future<void> _openPlay(SchulteConfig config) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => SchulteScreen(config: config)),
-    );
-    if (mounted) setState(() {});
-  }
-
-  void _openGuide() {
-    showGameGuideSheet(
-      context,
-      code: 'SCHULTE',
-      title: '舒尔特方格',
-      subtitle: '专注力与瞬时视觉搜索训练',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '按 1 → 2 → 3 … 的顺序，以最快速度依次点击棋盘上的所有数字。首次点击即开始计时，点完最后一个数字自动结算。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '训练技巧',
-          body: '尽量把视线固定在棋盘中心，用余光同时扫描周围数字，而不是逐格移动眼球；5×5 在 25 秒以内即算优秀。',
-        ),
-      ],
-      algorithmSubtitle: '等概率 Fisher-Yates 洗牌与高精计时',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '均匀随机分布',
-          body: '每局采用标准 Fisher-Yates 原地洗牌算法，保证 1..N² 在全部 N²! 种排列中严格等概率出现。',
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    var totalWins = 0;
-    for (final p in SchulteConfig.presets) {
-      totalWins += StorageService.instance.getRecord(p.recordKey).wins;
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: const Text('舒尔特方格'),
-        actions: [
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: () {
-              HapticService.selection();
-              _openGuide();
-            },
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          Row(
-            children: [
-              const SchulteEmblem(size: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '舒尔特方格',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '按序速点全部数字，刷新专注力纪录',
-                      style:
-                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Text(
-                  '完成 $totalWins 局',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: cs.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Text(
-            '选择规格',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < SchulteConfig.presets.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                  _SchultePresetRow(
-                    config: SchulteConfig.presets[i],
-                    record: StorageService.instance
-                        .getRecord(SchulteConfig.presets[i].recordKey),
-                    onTap: () => _openPlay(SchulteConfig.presets[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SchultePresetRow extends StatelessWidget {
-  const _SchultePresetRow({
-    required this.config,
-    required this.record,
-    required this.onTap,
-  });
-
-  final SchulteConfig config;
-  final GameRecord record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Text(
-              config.label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              config.sizeText,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-            const Spacer(),
-            if (record.bestSeconds != null)
-              Text(
-                formatDuration(record.bestSeconds!),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: cs.primary,
-                ),
-              )
-            else
-              Text(
-                '未完成',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-            const SizedBox(width: 8),
-            Icon(Icons.arrow_forward_rounded,
-                size: 16, color: cs.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
-  }
-}
+export 'schulte_hub_screen.dart';
 
 class SchulteScreen extends StatefulWidget {
-  const SchulteScreen({super.key, required this.config});
+  const SchulteScreen({super.key, this.config = SchulteConfig.s5});
 
   final SchulteConfig config;
 
@@ -335,8 +118,22 @@ class _SchulteScreenState extends State<SchulteScreen> {
     final elapsedStr =
         '${(_stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(2)}s';
     final n = widget.config.size;
+    final canPopDirect = !_game.hasStarted || _game.isWon;
 
-    return Scaffold(
+    return PopScope(
+      canPop: canPopDirect,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await showExitConfirmDialog(
+          context,
+          title: '放弃本局计时？',
+          message: '当前训练正在计时中，退出后本局成绩将不会保留。',
+        );
+        if (leave && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         toolbarHeight: 60,
         titleSpacing: 0,
@@ -501,6 +298,7 @@ class _SchulteScreenState extends State<SchulteScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }

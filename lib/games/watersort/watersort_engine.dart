@@ -68,22 +68,67 @@ class WaterSortGameState {
     required this.config,
     required this.tubes,
     required this.revealedDepth,
-  });
+    List<int>? capacities,
+  }) : capacities = capacities ??
+            List<int>.filled(tubes.length, WaterSortConfig.capacity,
+                growable: true);
+
+  static const int maxMiniTubeBorrows = 2;
+  static const List<int> miniTubeCosts = [2, 4];
 
   final WaterSortConfig config;
   /// Each tube is a bottom-to-top list of color indices (0..colorCount-1).
   List<List<int>> tubes;
   /// For mystery mode: index from which layers are visible (0 = all visible).
   List<int> revealedDepth;
+  /// Independent capacity per tube (4 for standard tubes, 1 or 2 for mini buffer tube).
+  List<int> capacities;
 
   int? selectedTube;
   int moves = 0;
   bool isWon = false;
+  int miniTubeBorrows = 0;
 
   final List<(List<List<int>>, List<int>)> _undoStack = [];
   bool get canUndo => _undoStack.isNotEmpty;
 
+  bool get canBorrowMiniTube => !isWon && miniTubeBorrows < maxMiniTubeBorrows;
+
+  int? get nextMiniTubeCost =>
+      miniTubeBorrows < maxMiniTubeBorrows ? miniTubeCosts[miniTubeBorrows] : null;
+
+  bool isMiniTube(int idx) =>
+      idx >= 0 && idx < capacities.length && capacities[idx] < WaterSortConfig.capacity;
+
+  int capacityOf(int idx) => capacities[idx];
+
+  /// Activates or upgrades the temporary mini buffer tube.
+  /// 1st borrow: adds a 1-slot mini tube.
+  /// 2nd borrow: expands that mini tube to 2 slots.
+  bool applyMiniTubeBorrow() {
+    if (!canBorrowMiniTube) return false;
+    if (miniTubeBorrows == 0) {
+      tubes.add(<int>[]);
+      revealedDepth.add(0);
+      capacities.add(1);
+      miniTubeBorrows = 1;
+    } else {
+      final miniIdx = capacities.indexWhere((c) => c < WaterSortConfig.capacity);
+      if (miniIdx >= 0) {
+        capacities[miniIdx] = 2;
+      } else {
+        tubes.add(<int>[]);
+        revealedDepth.add(0);
+        capacities.add(1);
+      }
+      miniTubeBorrows = 2;
+    }
+    selectedTube = null;
+    return true;
+  }
+
   bool isTubeComplete(int idx) {
+    if (capacities[idx] != WaterSortConfig.capacity) return false;
     final t = tubes[idx];
     if (t.length != WaterSortConfig.capacity) return false;
     final first = t.first;
@@ -97,7 +142,7 @@ class WaterSortGameState {
     if (from == to) return false;
     final src = tubes[from];
     final dst = tubes[to];
-    if (src.isEmpty || dst.length >= WaterSortConfig.capacity) return false;
+    if (src.isEmpty || dst.length >= capacities[to]) return false;
     if (dst.isEmpty) return true;
     return dst.last == src.last;
   }
@@ -134,11 +179,12 @@ class WaterSortGameState {
 
     final src = tubes[from];
     final dst = tubes[idx];
+    final dstCapacity = capacities[idx];
     final color = src.last;
     var poured = 0;
     while (src.isNotEmpty &&
         src.last == color &&
-        dst.length < WaterSortConfig.capacity) {
+        dst.length < dstCapacity) {
       dst.add(src.removeLast());
       poured++;
     }
@@ -159,6 +205,12 @@ class WaterSortGameState {
   bool undo() {
     if (_undoStack.isEmpty) return false;
     final (prevTubes, prevRev) = _undoStack.removeLast();
+    // Preserve any already-purchased mini buffer tubes even when undoing
+    // back to a snapshot captured before the mini tube was borrowed.
+    while (prevTubes.length < capacities.length) {
+      prevTubes.add(<int>[]);
+      prevRev.add(0);
+    }
     tubes = prevTubes;
     revealedDepth = prevRev;
     selectedTube = null;

@@ -4,230 +4,13 @@ import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/game_icons.dart';
 import '../../widgets/game_modals.dart';
 import 'loopover_engine.dart';
 
-class LoopoverHubScreen extends StatefulWidget {
-  const LoopoverHubScreen({super.key});
-
-  @override
-  State<LoopoverHubScreen> createState() => _LoopoverHubScreenState();
-}
-
-class _LoopoverHubScreenState extends State<LoopoverHubScreen> {
-  Future<void> _openPlay(LoopoverConfig config) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => LoopoverScreen(config: config)),
-    );
-    if (mounted) setState(() {});
-  }
-
-  void _openGuide() {
-    showGameGuideSheet(
-      context,
-      code: 'LOOPOVER',
-      title: '环面滑块',
-      subtitle: '无空格循环推整行整列，平面魔方手感',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '棋盘没有空格！按住任意格子横向或纵向拖动，整行或整列会循环穿边滑动。将 1..N² 按顺序全部复原即通关。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '复原思路',
-          body: '按行从上到下依次归位；处理最后一行时，可以像拧魔方一样用“下-左-上-右”四步小循环交换局部位置而不破坏前几行。',
-        ),
-      ],
-      algorithmSubtitle: '纯环面循环群打乱',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '必定可解',
-          body: '通过随机行列循环平移打乱，保证状态始终位于可达置换子群内（尤其对偶数阶 4×4 保证合法奇偶性）。',
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    var totalWins = 0;
-    for (final p in LoopoverConfig.presets) {
-      totalWins += StorageService.instance.getRecord(p.recordKey).wins;
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: const Text('环面滑块'),
-        actions: [
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: () {
-              HapticService.selection();
-              _openGuide();
-            },
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          Row(
-            children: [
-              const LoopoverEmblem(size: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '环面滑块',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '无空格循环推整行整列，平面魔方手感',
-                      style:
-                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Text(
-                  '通关 $totalWins',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: cs.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Text(
-            '选择规格',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < LoopoverConfig.presets.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                  _LoopoverPresetRow(
-                    config: LoopoverConfig.presets[i],
-                    record: StorageService.instance
-                        .getRecord(LoopoverConfig.presets[i].recordKey),
-                    onTap: () => _openPlay(LoopoverConfig.presets[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoopoverPresetRow extends StatelessWidget {
-  const _LoopoverPresetRow({
-    required this.config,
-    required this.record,
-    required this.onTap,
-  });
-
-  final LoopoverConfig config;
-  final GameRecord record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Text(
-              config.label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              config.sizeText,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-            const Spacer(),
-            if (record.bestSeconds != null)
-              Text(
-                formatDuration(record.bestSeconds!),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: cs.primary,
-                ),
-              )
-            else
-              Text(
-                '未通关',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-            const SizedBox(width: 8),
-            Icon(Icons.arrow_forward_rounded,
-                size: 16, color: cs.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
-  }
-}
+export 'loopover_hub_screen.dart';
 
 class LoopoverScreen extends StatefulWidget {
-  const LoopoverScreen({super.key, required this.config});
+  const LoopoverScreen({super.key, this.config = LoopoverConfig.s4});
 
   final LoopoverConfig config;
 
@@ -239,6 +22,7 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
   late LoopoverGameState _game;
   Timer? _clock;
   int _elapsed = 0;
+  bool _wonHandled = false;
 
   int? _dragRow;
   int? _dragCol;
@@ -262,6 +46,7 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
   void _startNew() {
     _clock?.cancel();
     _elapsed = 0;
+    _wonHandled = false;
     _game = LoopoverGameState.generate(widget.config.size);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && !_game.isWon && _game.moves > 0) {
@@ -278,7 +63,8 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
   }
 
   Future<void> _checkWin() async {
-    if (!_game.isWon) return;
+    if (_wonHandled || !_game.isWon) return;
+    _wonHandled = true;
     _clock?.cancel();
     HapticService.medium();
     final outcome = await StorageService.instance.recordWin(
@@ -527,6 +313,7 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
                           setState(() {});
                         },
                         onPanEnd: (_) {
+                          if (_game.isWon) return;
                           if (_dragHorizontal != null &&
                               _accum.abs() >= cellStep * 0.42) {
                             final dir = _accum > 0 ? 1 : -1;

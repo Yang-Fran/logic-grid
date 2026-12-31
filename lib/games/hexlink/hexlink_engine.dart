@@ -274,7 +274,12 @@ class HexLinkEngine {
   }
 
   /// Finds a 6-direction honeycomb path with at most 2 bends on a 1-ring padded grid.
+  ///
+  /// Uses odd-r board coordinates `(r, c) = (pr - 1, pc - 1)` so adjacency and
+  /// straight-line directions match `_hexNeighbors` and the rendered grid.
   List<(int, int)>? findHexPath(int r1, int c1, int r2, int c2) {
+    if (r1 == r2 && c1 == c2) return null;
+
     final pRows = config.rows + 2;
     final pCols = config.cols + 2;
     final sr = r1 + 1;
@@ -314,13 +319,16 @@ class HexLinkEngine {
       final cell = curr ~/ 6;
       final r = cell ~/ pCols;
       final c = cell % pCols;
-      final (q, ar) = offsetToAxial(r, c);
+      final (q, ar) = offsetToAxial(r - 1, c - 1);
 
       for (var nd = 0; nd < 6; nd++) {
+        if (r == sr && c == sc && nd != d) continue;
         final nextTurns = nd == d ? turns : turns + 1;
         if (nextTurns > 2) continue;
         final (dq, dr) = _axialDirs[nd];
-        final (nr, nc) = axialToOffset(q + dq, ar + dr);
+        final (bnr, bnc) = axialToOffset(q + dq, ar + dr);
+        final nr = bnr + 1;
+        final nc = bnc + 1;
         if (nr < 0 || nr >= pRows || nc < 0 || nc >= pCols) continue;
         if (isBlocked(nr, nc)) continue;
 
@@ -331,6 +339,8 @@ class HexLinkEngine {
           if (nr == tr && nc == tc) {
             bestGoalTurns = nextTurns;
             goalState = nsid;
+          } else if (nd == d) {
+            queue.addFirst(nsid);
           } else {
             queue.addLast(nsid);
           }

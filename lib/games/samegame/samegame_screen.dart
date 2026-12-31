@@ -78,7 +78,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
       builder: (ctx) => Dialog(
         backgroundColor: cs.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           side: BorderSide(color: cs.outlineVariant, width: 1.2),
         ),
         insetPadding: const EdgeInsets.symmetric(horizontal: 24),
@@ -125,14 +125,28 @@ class _SameGameScreenState extends State<SameGameScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      '得分 ${_engine.score}',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: cs.onSurface,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '得分 ${_engine.score}',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        if (_engine.isCleared)
+                          Text(
+                            '含清盘奖励 +500',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: cs.primary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   if (earned > 0)
@@ -163,7 +177,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
               Container(
                 decoration: BoxDecoration(
                   border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(3),
                 ),
                 child: IntrinsicHeight(
                   child: Row(
@@ -200,7 +214,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(3),
                         ),
                         side: BorderSide(color: cs.outlineVariant),
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -217,7 +231,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
                     child: FilledButton(
                       style: FilledButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(3),
                         ),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
@@ -234,35 +248,6 @@ class _SameGameScreenState extends State<SameGameScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  void _openGuideSheet() {
-    showGameGuideSheet(
-      context,
-      code: 'SAMEGAME',
-      title: '同色消除',
-      subtitle: '规则、计分方式与高分策略',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '点选预览 · 再点消除',
-          body: '轻点任意 2 个及以上相连的同色方块会高亮预览整个连通块及可得分数，再次轻点即可消除；上方方块重力下落，空列自动向左靠拢。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '平方级得分策略',
-          body: '单次消除 k 格得分为 (k−1)² × 5：消 2 格得 5 分，消 10 格得 405 分！优先消掉阻碍大块合并的零散杂色，把主力颜色攒成超大块再一口气引爆。',
-        ),
-      ],
-      algorithmSubtitle: '四邻域 Flood-Fill + 列重力压缩与左移',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '四邻域连通块搜索与坍缩',
-          body: '点击时通过非递归栈 BFS/DFS 找出完整同色连通块；确认消除后逐列双指针下沉压缩，经典模式下再整体左移剔除空列，无尽模式下则从顶部随机补充新块。',
-        ),
-      ],
     );
   }
 
@@ -303,55 +288,28 @@ class _SameGameScreenState extends State<SameGameScreen> {
       },
       child: Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         titleSpacing: 0,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Flexible(
-              child: Text('同色消除', overflow: TextOverflow.ellipsis),
+            const Text(
+              '同色消除',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: Text(
-                widget.config.label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
+            Text(
+              '${widget.config.label} · ${widget.config.rows}×${widget.config.cols}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
         ),
         actions: [
-          if (widget.config.variant == SameGameVariant.endless &&
-              _engine.score > 0 &&
-              !_recordedRun)
-            TextButton(
-              onPressed: () {
-                HapticService.medium();
-                _recordedRun = true;
-                _engine.isGameOver = true;
-                setState(() {});
-                _finishRun();
-              },
-              child: Text(
-                '结算',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: cs.primary,
-                ),
-              ),
-            ),
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
           IconButton(
             tooltip: '撤销',
             onPressed: _engine.canUndo
@@ -381,15 +339,15 @@ class _SameGameScreenState extends State<SameGameScreen> {
             ),
             child: Row(
               children: [
-                _Hud(label: 'SCORE', value: '${_engine.score}', accent: true),
+                _Hud(label: '得分', value: '${_engine.score}', accent: true),
                 _Sep(color: cs.outlineVariant),
                 _Hud(
-                  label: 'HIGH',
+                  label: '最高',
                   value:
                       '${record.highScore > _engine.score ? record.highScore : _engine.score}',
                 ),
                 _Sep(color: cs.outlineVariant),
-                _Hud(label: 'LEFT', value: '${_engine.remainingTiles}'),
+                _Hud(label: '剩余', value: '${_engine.remainingTiles}'),
                 const Spacer(),
                 if (_engine.selectedGroup.length >= 2)
                   Container(
@@ -404,6 +362,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: cs.onPrimary,
                       ),
                     ),

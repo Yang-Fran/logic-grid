@@ -24,7 +24,9 @@ class _NetScreenState extends State<NetScreen> {
   late NetGameState _game;
   Timer? _clockTimer;
   Timer? _longPressTimer;
+  Timer? _hintTimer;
   (int, int)? _pressedCell;
+  NetLogicHint? _activeHint;
   bool _longPressFired = false;
   int _elapsedSeconds = 0;
 
@@ -40,9 +42,11 @@ class _NetScreenState extends State<NetScreen> {
   void _startNew() {
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
+    _hintTimer?.cancel();
     _game = generateNetPuzzle(widget.config);
     _elapsedSeconds = 0;
     _pressedCell = null;
+    _activeHint = null;
     _longPressFired = false;
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _game.isWon) return;
@@ -60,8 +64,107 @@ class _NetScreenState extends State<NetScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _longPressTimer?.cancel();
+    _hintTimer?.cancel();
     _viewportController.dispose();
     super.dispose();
+  }
+
+  void _clearHint() {
+    _hintTimer?.cancel();
+    if (_activeHint != null) {
+      setState(() => _activeHint = null);
+    }
+  }
+
+  void _scheduleHintAutoDismiss() {
+    _hintTimer?.cancel();
+    _hintTimer = Timer(const Duration(seconds: 14), () {
+      if (mounted && _activeHint != null) {
+        setState(() => _activeHint = null);
+      }
+    });
+  }
+
+  Future<void> _triggerHint() async {
+    if (_game.isWon) return;
+    final hint = _game.getLogicHint();
+    if (hint == null) return;
+
+    // Avoid double-charging if the exact same hint is already active.
+    final sameAsActive = _activeHint != null &&
+        _activeHint!.row == hint.row &&
+        _activeHint!.col == hint.col &&
+        _activeHint!.targetMask == hint.targetMask &&
+        _activeHint!.kind == hint.kind;
+
+    if (!hint.isFree && !sameAsActive) {
+      final paid = await CurrencyService.instance.spend(1);
+      if (!paid) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('灵感点不足（需 1 ◆），通关任意小游戏即可获取 ◆'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+    }
+
+    HapticService.selection();
+    setState(() => _activeHint = hint);
+    _scheduleHintAutoDismiss();
+  }
+
+  Future<void> _applyActiveHint() async {
+    final hint = _activeHint;
+    if (hint == null || _game.isWon) return;
+    final changed = _game.rotateCellTo(
+      hint.row,
+      hint.col,
+      hint.targetMask,
+      unlockIfLocked: true,
+    );
+    _hintTimer?.cancel();
+    setState(() => _activeHint = null);
+    if (!changed) return;
+    HapticService.selection();
+    if (_game.isWon) {
+      await _handleVictory();
+    }
+  }
+
+  Future<void> _handleVictory() async {
+    HapticService.medium();
+    _clockTimer?.cancel();
+    _hintTimer?.cancel();
+    _activeHint = null;
+    final outcome = await StorageService.instance.recordWin(
+      widget.config.recordKey,
+      _elapsedSeconds,
+    );
+    final cells = widget.config.rows * widget.config.cols;
+    final tier = (cells >= 81 ? 3 : cells >= 49 ? 2 : 1) +
+        (widget.config.variant == NetVariant.wrap ? 1 : 0);
+    final earned = CurrencyService.rewardForPuzzle(
+      tier: tier,
+      isNewBest: outcome.isNewBest,
+    );
+    await CurrencyService.instance.award(earned);
+    if (!mounted) return;
+    setState(() {});
+    await showVictoryDialog(
+      context,
+      gameTitle: '旋转接线',
+      difficultyLabel:
+          '${widget.config.variant.label} ${widget.config.sizeText} · ${_game.difficulty.tier.label} ${_game.difficulty.score}',
+      elapsedSeconds: _elapsedSeconds,
+      outcome: outcome,
+      extraMetricLabel: '旋转步数',
+      extraMetricValue: '${_game.moves}',
+      coinsEarned: earned,
+      onNewGame: _startNew,
+    );
   }
 
   (int, int)? _cellAt(Offset pt) {
@@ -105,35 +208,17 @@ class _NetScreenState extends State<NetScreen> {
 
     if (_game.rotateCell(cell.$1, cell.$2)) {
       HapticService.selection();
+      if (_activeHint != null &&
+          _activeHint!.row == cell.$1 &&
+          _activeHint!.col == cell.$2 &&
+          _game.masks[_game.indexOf(cell.$1, cell.$2)] ==
+              _activeHint!.targetMask) {
+        _hintTimer?.cancel();
+        _activeHint = null;
+      }
       setState(() {});
       if (_game.isWon) {
-        HapticService.medium();
-        _clockTimer?.cancel();
-        final outcome = await StorageService.instance.recordWin(
-          widget.config.recordKey,
-          _elapsedSeconds,
-        );
-        final cells = widget.config.rows * widget.config.cols;
-        final tier = (cells >= 81 ? 3 : cells >= 49 ? 2 : 1) +
-            (widget.config.variant == NetVariant.wrap ? 1 : 0);
-        final earned = CurrencyService.rewardForPuzzle(
-          tier: tier,
-          isNewBest: outcome.isNewBest,
-        );
-        await CurrencyService.instance.award(earned);
-        if (!mounted) return;
-        setState(() {});
-        await showVictoryDialog(
-          context,
-          gameTitle: '旋转接线',
-          difficultyLabel: '${widget.config.variant.label} ${widget.config.sizeText}',
-          elapsedSeconds: _elapsedSeconds,
-          outcome: outcome,
-          extraMetricLabel: '旋转步数',
-          extraMetricValue: '${_game.moves}',
-          coinsEarned: earned,
-          onNewGame: _startNew,
-        );
+        await _handleVictory();
       }
     }
   }
@@ -148,35 +233,6 @@ class _NetScreenState extends State<NetScreen> {
     }
   }
 
-  void _openGuideSheet() {
-    showGameGuideSheet(
-      context,
-      code: 'NET',
-      title: '旋转接线',
-      subtitle: '接通全盘电源的规则与技巧',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '轻点方格顺时针旋转 90°，将所有终端方块全部连通到正中央的电源节点，且整个网络不能出现闭合环路。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '长按锁定已确定方块',
-          body: '确认某个管道方向无误后，长按 0.26 秒可将其锁定（底色微暗），防止后续操作误转。',
-        ),
-      ],
-      algorithmSubtitle: '随机生成树逆向打乱 + 实时 DFS 通电检测',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '无四通随机生成树',
-          body: '从中心电源出发构建限制最大度数为 3 的随机生成树，保证 100% 无环且全连通，再随机旋转每格 0–3 次生成题目。',
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -186,6 +242,7 @@ class _NetScreenState extends State<NetScreen> {
       _game.cols * _cellSize,
       _game.rows * _cellSize,
     );
+    final hint = _activeHint;
 
     return PopScope(
       canPop: _game.moves == 0 || _game.isWon,
@@ -195,133 +252,297 @@ class _NetScreenState extends State<NetScreen> {
         if (leave && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            const Flexible(
-              child: Text('旋转接线', overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: Text(
-                '${widget.config.label} ${widget.config.sizeText}',
+        appBar: AppBar(
+          toolbarHeight: 60,
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '旋转接线',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  height: 1.15,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${widget.config.variant.label} · ${widget.config.label} ${widget.config.sizeText} · ${_game.difficulty.tier.label} ${_game.difficulty.score}',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
+                  height: 1.15,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: '新局',
+              onPressed: () {
+                HapticService.light();
+                _startNew();
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 21),
+            ),
+            IconButton(
+              tooltip: '适配全盘',
+              onPressed: () {
+                HapticService.selection();
+                _viewportController.fitToViewport(forceWholeBoard: true);
+              },
+              icon: const Icon(Icons.fit_screen_rounded, size: 20),
+            ),
+            IconButton(
+              tooltip: '逻辑提示（1 ◆，盘面冲突免费）',
+              onPressed: _game.isWon ? null : _triggerHint,
+              icon: Icon(
+                Icons.lightbulb_outline_rounded,
+                size: 21,
+                color: _game.isWon ? null : cs.primary,
+              ),
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLowest,
+                border: Border.symmetric(
+                  horizontal: BorderSide(color: cs.outlineVariant, width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  _Hud(
+                    label: '已连通',
+                    value: '${_game.poweredCount}/${_game.masks.length}',
+                    accent: true,
+                  ),
+                  _Sep(color: cs.outlineVariant),
+                  _Hud(label: '用时', value: formatDuration(_elapsedSeconds)),
+                  _Sep(color: cs.outlineVariant),
+                  _Hud(
+                    label: '最佳',
+                    value: record.bestSeconds != null
+                        ? formatDuration(record.bestSeconds!)
+                        : '--:--',
+                  ),
+                  const Spacer(),
+                  if (_game.hasLoop)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.error.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        '存在环路',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: cs.error,
+                        ),
+                      ),
+                    )
+                  else
+                    ValueListenableBuilder<int>(
+                      valueListenable: CurrencyService.instance.balanceNotifier,
+                      builder: (_, balance, _) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.10),
+                          border: Border.all(
+                            color: cs.primary.withValues(alpha: 0.35),
+                          ),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          '$balance ◆',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: cs.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (hint != null)
+              _HintBanner(
+                hint: hint,
+                isCellLocked: _game.locked[_game.indexOf(hint.row, hint.col)],
+                onApply: _applyActiveHint,
+                onDismiss: _clearHint,
+              ),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  color: bc.boardBackground,
+                  child: ZoomableBoard(
+                    controller: _viewportController,
+                    contentSize: contentSize,
+                    allowSingleFingerPanWhenZoomed: true,
+                    onSinglePointerDown: _onDown,
+                    onSinglePointerMove: _onMove,
+                    onSinglePointerUp: _onUp,
+                    onSinglePointerCancel: _onCancel,
+                    child: CustomPaint(
+                      size: contentSize,
+                      painter: _NetPainter(
+                        game: _game,
+                        cellSize: _cellSize,
+                        boardColors: bc,
+                        ink: cs.onSurface,
+                        accent: cs.primary,
+                        errorColor: cs.error,
+                        pressedCell: _pressedCell,
+                        activeHint: _activeHint,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: _openGuideSheet,
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
-          IconButton(
-            tooltip: '适配全盘',
-            onPressed: () {
-              HapticService.selection();
-              _viewportController.fitToViewport(forceWholeBoard: true);
-            },
-            icon: const Icon(Icons.fit_screen_rounded, size: 20),
-          ),
-          IconButton(
-            tooltip: '新局',
-            onPressed: () {
-              HapticService.light();
-              _startNew();
-            },
-            icon: const Icon(Icons.refresh_rounded, size: 21),
-          ),
-        ],
       ),
-      body: Column(
+    );
+  }
+}
+
+class _HintBanner extends StatelessWidget {
+  const _HintBanner({
+    required this.hint,
+    required this.isCellLocked,
+    required this.onApply,
+    required this.onDismiss,
+  });
+
+  final NetLogicHint hint;
+  final bool isCellLocked;
+  final VoidCallback onApply;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tone = hint.isFree ? cs.error : cs.primary;
+    final badgeText = hint.isFree ? '免费纠错' : '${hint.level} 级推理';
+    final actionText = isCellLocked ? '解锁修正' : '一键到位';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.08),
+        border: Border(
+          bottom: BorderSide(color: tone.withValues(alpha: 0.35), width: 1),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.symmetric(
-                horizontal: BorderSide(color: cs.outlineVariant, width: 1),
-              ),
-            ),
-            child: Row(
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _Hud(
-                  label: 'LINKED',
-                  value: '${_game.poweredCount}/${_game.masks.length}',
-                  accent: true,
-                ),
-                _Sep(color: cs.outlineVariant),
-                _Hud(label: 'TIME', value: formatDuration(_elapsedSeconds)),
-                _Sep(color: cs.outlineVariant),
-                _Hud(
-                  label: 'BEST',
-                  value: record.bestSeconds != null
-                      ? formatDuration(record.bestSeconds!)
-                      : '--:--',
-                ),
-                const Spacer(),
-                if (_game.hasLoop)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: cs.error.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: Text(
-                      '存在环路',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: cs.error,
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tone.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        badgeText,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: tone,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '第 ${hint.row + 1} 行第 ${hint.col + 1} 列',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hint.reason,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: cs.onSurfaceVariant,
                   ),
+                ),
               ],
             ),
           ),
-          Expanded(
-            child: SafeArea(
-              top: false,
-              minimum: const EdgeInsets.only(bottom: 10),
-              child: Container(
-                color: bc.boardBackground,
-                child: ZoomableBoard(
-                  controller: _viewportController,
-                  contentSize: contentSize,
-                  allowSingleFingerPanWhenZoomed: true,
-                  onSinglePointerDown: _onDown,
-                  onSinglePointerMove: _onMove,
-                  onSinglePointerUp: _onUp,
-                  onSinglePointerCancel: _onCancel,
-                  child: CustomPaint(
-                    size: contentSize,
-                    painter: _NetPainter(
-                      game: _game,
-                      cellSize: _cellSize,
-                      boardColors: bc,
-                      ink: cs.onSurface,
-                      accent: cs.primary,
-                      pressedCell: _pressedCell,
-                    ),
-                  ),
-                ),
+          const SizedBox(width: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: tone,
+              foregroundColor: hint.isFree ? cs.onError : cs.onPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            onPressed: onApply,
+            child: Text(
+              actionText,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onDismiss,
+            icon: Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
         ],
-      ),
       ),
     );
   }
@@ -334,7 +555,9 @@ class _NetPainter extends CustomPainter {
     required this.boardColors,
     required this.ink,
     required this.accent,
+    required this.errorColor,
     required this.pressedCell,
+    required this.activeHint,
   });
 
   final NetGameState game;
@@ -342,7 +565,9 @@ class _NetPainter extends CustomPainter {
   final BoardColors boardColors;
   final Color ink;
   final Color accent;
+  final Color errorColor;
   final (int, int)? pressedCell;
+  final NetLogicHint? activeHint;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -362,6 +587,10 @@ class _NetPainter extends CustomPainter {
         );
         final isLocked = game.locked[idx];
         final isPressed = pressedCell == (r, c);
+        final isHinted =
+            activeHint != null && activeHint!.row == r && activeHint!.col == c;
+        final hintTone =
+            (activeHint?.isFree ?? false) ? errorColor : accent;
 
         canvas.drawRect(
           rect,
@@ -372,6 +601,12 @@ class _NetPainter extends CustomPainter {
                     ? boardColors.highlight
                     : boardColors.cellRevealed,
         );
+        if (isHinted) {
+          canvas.drawRect(
+            rect,
+            Paint()..color = hintTone.withValues(alpha: 0.14),
+          );
+        }
         canvas.drawRect(rect, borderPaint);
 
         final isPowered = game.powered[idx];
@@ -384,6 +619,35 @@ class _NetPainter extends CustomPainter {
         final cx = rect.center.dx;
         final cy = rect.center.dy;
         final m = game.masks[idx];
+
+        // Subtle target orientation guide on hinted cell.
+        if (isHinted && activeHint!.targetMask != m) {
+          final tm = activeHint!.targetMask;
+          final ghostPaint = Paint()
+            ..color = hintTone.withValues(alpha: 0.28)
+            ..strokeWidth = cellSize * 0.16
+            ..strokeCap = StrokeCap.square;
+          if ((tm & NetDir.up) != 0) {
+            canvas.drawLine(Offset(cx, cy), Offset(cx, rect.top), ghostPaint);
+          }
+          if ((tm & NetDir.right) != 0) {
+            canvas.drawLine(
+              Offset(cx, cy),
+              Offset(rect.right, cy),
+              ghostPaint,
+            );
+          }
+          if ((tm & NetDir.down) != 0) {
+            canvas.drawLine(
+              Offset(cx, cy),
+              Offset(cx, rect.bottom),
+              ghostPaint,
+            );
+          }
+          if ((tm & NetDir.left) != 0) {
+            canvas.drawLine(Offset(cx, cy), Offset(rect.left, cy), ghostPaint);
+          }
+        }
 
         if ((m & NetDir.up) != 0) {
           canvas.drawLine(Offset(cx, cy), Offset(cx, rect.top), pipePaint);
@@ -415,6 +679,16 @@ class _NetPainter extends CustomPainter {
               height: cellSize * 0.28,
             ),
             Paint()..color = isPowered ? accent : ink.withValues(alpha: 0.55),
+          );
+        }
+
+        if (isHinted) {
+          canvas.drawRect(
+            rect.deflate(1.5),
+            Paint()
+              ..color = hintTone
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.6,
           );
         }
       }

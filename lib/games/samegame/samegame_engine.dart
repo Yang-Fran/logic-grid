@@ -1,8 +1,7 @@
 import 'dart:math';
 
 enum SameGameVariant {
-  classic('经典清盘', '消除相连同色方块，连块越大得分越高，清空全盘获额外奖励'),
-  endless('无尽补块', '消除后顶部持续补充新方块，尽量积攒超大同色块刷高分');
+  classic('经典清盘', '消除相连同色方块，连块越大得分越高，清空全盘获额外奖励');
 
   const SameGameVariant(this.label, this.description);
 
@@ -29,7 +28,10 @@ class SameGameConfig {
   final int colors;
   final SameGameVariant variant;
 
-  static List<SameGameConfig> presetsFor(SameGameVariant v) => [
+  static List<SameGameConfig> presetsFor([
+    SameGameVariant v = SameGameVariant.classic,
+  ]) =>
+      [
         SameGameConfig(
           id: '${v.name}_easy',
           label: '3 色轻松',
@@ -82,7 +84,7 @@ class SameGameEngine {
   bool isGameOver = false;
   bool isCleared = false;
 
-  final List<(List<int>, int, int)> _undoStack = [];
+  final List<(List<int>, int, int, int)> _undoStack = [];
 
   bool get canUndo => _undoStack.isNotEmpty;
 
@@ -129,7 +131,7 @@ class SameGameEngine {
     final k = selectedGroup.length;
     if (k < 2) return 0;
 
-    _undoStack.add((List<int>.from(grid), score, totalBlasted));
+    _undoStack.add((List<int>.from(grid), score, totalBlasted, maxBlast));
     if (_undoStack.length > 50) _undoStack.removeAt(0);
 
     for (final idx in selectedGroup) {
@@ -141,14 +143,7 @@ class SameGameEngine {
     selectedGroup = {};
 
     _applyGravity();
-
-    if (config.variant == SameGameVariant.endless) {
-      for (var i = 0; i < grid.length; i++) {
-        if (grid[i] < 0) grid[i] = _rng.nextInt(config.colors);
-      }
-    } else {
-      _shiftEmptyColumnsLeft();
-    }
+    _shiftEmptyColumnsLeft();
 
     _checkEnd();
     return k;
@@ -210,10 +205,12 @@ class SameGameEngine {
 
   bool undo() {
     if (_undoStack.isEmpty) return false;
-    final (prevGrid, prevScore, prevBlasted) = _undoStack.removeLast();
+    final (prevGrid, prevScore, prevBlasted, prevMaxBlast) =
+        _undoStack.removeLast();
     grid = prevGrid;
     score = prevScore;
     totalBlasted = prevBlasted;
+    maxBlast = prevMaxBlast;
     selectedGroup = {};
     isGameOver = false;
     isCleared = false;

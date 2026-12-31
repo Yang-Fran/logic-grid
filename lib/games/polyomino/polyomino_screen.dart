@@ -4,230 +4,16 @@ import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/game_icons.dart';
 import '../../widgets/game_modals.dart';
 import 'polyomino_engine.dart';
 
-class PolyominoHubScreen extends StatefulWidget {
-  const PolyominoHubScreen({super.key});
-
-  @override
-  State<PolyominoHubScreen> createState() => _PolyominoHubScreenState();
-}
-
-class _PolyominoHubScreenState extends State<PolyominoHubScreen> {
-  Future<void> _openPlay(PolyominoConfig config) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PolyominoScreen(config: config)),
-    );
-    if (mounted) setState(() {});
-  }
-
-  void _openGuide() {
-    showGameGuideSheet(
-      context,
-      code: 'POLYOMINO',
-      title: '拼块密铺',
-      subtitle: '旋转翻转多连块，严丝合缝铺满棋盘',
-      gameplaySections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '核心规则',
-          body: '下方托盘中有一组形状各异的多连块。选中一块后可自由「旋转」或「翻转」，点击棋盘空位即可放入；点击盘面上已放入的拼块可将其收回。严丝合缝铺满所有空格即通关。',
-        ),
-        GuideSection(
-          indexLabel: '02',
-          title: '今日留空模式',
-          body: '「今日留空」根据当天日期锁定一格日期块（每天同一道题），你需要用全部拼块绕开日期格铺满其余区域。',
-        ),
-      ],
-      algorithmSubtitle: '精确连通区域切分保证 100% 可拼合',
-      algorithmSections: const [
-        GuideSection(
-          indexLabel: '01',
-          title: '100% 有解保证',
-          body: '引擎直接将目标盘面（扣除留空格）随机切分为若干 3–5 格连通多连块并合并碎格，再对每块随机旋转翻转后放入托盘，确保必定存在精确密铺解。',
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    var totalWins = 0;
-    for (final p in PolyominoConfig.presets) {
-      totalWins += StorageService.instance.getRecord(p.recordKey).wins;
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: const Text('拼块密铺'),
-        actions: [
-          IconButton(
-            tooltip: '玩法说明',
-            onPressed: () {
-              HapticService.selection();
-              _openGuide();
-            },
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          Row(
-            children: [
-              const PolyominoEmblem(size: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '拼块密铺',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '旋转翻转多连块，严丝合缝铺满给定框',
-                      style:
-                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Text(
-                  '通关 $totalWins',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: cs.primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Text(
-            '选择规格',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < PolyominoConfig.presets.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                  _PolyPresetRow(
-                    config: PolyominoConfig.presets[i],
-                    record: StorageService.instance
-                        .getRecord(PolyominoConfig.presets[i].recordKey),
-                    onTap: () => _openPlay(PolyominoConfig.presets[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PolyPresetRow extends StatelessWidget {
-  const _PolyPresetRow({
-    required this.config,
-    required this.record,
-    required this.onTap,
-  });
-
-  final PolyominoConfig config;
-  final GameRecord record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Text(
-              config.label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              config.sizeText,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-            const Spacer(),
-            if (record.bestSeconds != null)
-              Text(
-                formatDuration(record.bestSeconds!),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: cs.primary,
-                ),
-              )
-            else
-              Text(
-                '未通关',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-            const SizedBox(width: 8),
-            Icon(Icons.arrow_forward_rounded,
-                size: 16, color: cs.onSurfaceVariant),
-          ],
-        ),
-      ),
-    );
-  }
-}
+export 'polyomino_hub_screen.dart';
 
 class PolyominoScreen extends StatefulWidget {
-  const PolyominoScreen({super.key, required this.config});
+  const PolyominoScreen({
+    super.key,
+    this.config = PolyominoConfig.s5x5,
+  });
 
   final PolyominoConfig config;
 
@@ -429,11 +215,14 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                widget.config.displayBadge,
+                _game.blockedLabel != null
+                    ? '${widget.config.displayBadge} · ${_game.blockedLabel}'
+                    : widget.config.displayBadge,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   height: 1.15,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: cs.onSurfaceVariant,
                 ),
               ),

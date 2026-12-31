@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
@@ -24,7 +25,8 @@ class SlitherlinkScreen extends StatefulWidget {
 
 class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   static const String _saveKey = 'slitherlink';
-  static const double _cellSize = 46.0;
+  static const double _squareCellSize = 46.0;
+  static const double _hexRadius = 33.0;
   static const double _boardPad = 24.0;
   static const Duration _longPressDuration = Duration(milliseconds: 260);
 
@@ -38,7 +40,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   Timer? _clockTimer;
   int _elapsedSeconds = 0;
   Timer? _longPressTimer;
-  EdgeRef? _longPressEdge;
+  int? _longPressEdge;
 
   final ZoomableBoardController _viewportController =
       ZoomableBoardController(padding: 6.0);
@@ -134,48 +136,71 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     });
   }
 
-  /// Finds the nearest grid edge to [contentPoint] within magnetic snap radius.
-  EdgeRef? _edgeAt(Offset contentPoint, SlitherlinkPuzzle p) {
-    final gx = (contentPoint.dx - _boardPad) / _cellSize;
-    final gy = (contentPoint.dy - _boardPad) / _cellSize;
+  double _unitScale(SlitherlinkTopology topo) =>
+      topo.variant == SlitherlinkVariant.hex ? _hexRadius : _squareCellSize;
 
-    final nearestRow = gy.round();
-    final nearestCol = gx.round();
-    final distToH = (gy - nearestRow).abs();
-    final distToV = (gx - nearestCol).abs();
+  Size _contentSizeFor(SlitherlinkTopology topo) {
+    final scale = _unitScale(topo);
+    return Size(
+      topo.width * scale + _boardPad * 2,
+      topo.height * scale + _boardPad * 2,
+    );
+  }
 
-    const snap = 0.36;
-    if (distToH <= distToV && distToH <= snap) {
-      final c = gx.floor();
-      // Avoid triggering right on a vertex corner
-      final segPos = gx - c;
-      if (nearestRow >= 0 &&
-          nearestRow <= p.rows &&
-          c >= 0 &&
-          c < p.cols &&
-          segPos > 0.14 &&
-          segPos < 0.86) {
-        return EdgeRef(isHorizontal: true, r: nearestRow, c: c);
-      }
-    } else if (distToV <= snap) {
-      final r = gy.floor();
-      final segPos = gy - r;
-      if (nearestCol >= 0 &&
-          nearestCol <= p.cols &&
-          r >= 0 &&
-          r < p.rows &&
-          segPos > 0.14 &&
-          segPos < 0.86) {
-        return EdgeRef(isHorizontal: false, r: r, c: nearestCol);
+  Offset _toCanvas(SlitherlinkTopology topo, double nx, double ny) {
+    final scale = _unitScale(topo);
+    return Offset(
+      _boardPad + (nx - topo.minX) * scale,
+      _boardPad + (ny - topo.minY) * scale,
+    );
+  }
+
+  /// Finds the nearest grid edge to [contentPoint] within magnetic snap radius
+  /// for both Square and Hex topologies.
+  int? _edgeAt(Offset contentPoint, SlitherlinkTopology topo) {
+    final scale = _unitScale(topo);
+    final snapDist = scale * (topo.variant == SlitherlinkVariant.hex ? 0.42 : 0.36);
+    final snapDistSq = snapDist * snapDist;
+
+    int? bestEdge;
+    var bestDistSq = snapDistSq;
+
+    for (var e = 0; e < topo.edgeCount; e++) {
+      final v1 = topo.edgeV1[e];
+      final v2 = topo.edgeV2[e];
+      final p1 = _toCanvas(topo, topo.vertexX[v1], topo.vertexY[v1]);
+      final p2 = _toCanvas(topo, topo.vertexX[v2], topo.vertexY[v2]);
+
+      final dx = p2.dx - p1.dx;
+      final dy = p2.dy - p1.dy;
+      final lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-6) continue;
+
+      final t =
+          ((contentPoint.dx - p1.dx) * dx + (contentPoint.dy - p1.dy) * dy) /
+              lenSq;
+      // Avoid triggering right on a shared vertex corner.
+      if (t <= 0.14 || t >= 0.86) continue;
+
+      final projX = p1.dx + t * dx;
+      final projY = p1.dy + t * dy;
+      final ddx = contentPoint.dx - projX;
+      final ddy = contentPoint.dy - projY;
+      final distSq = ddx * ddx + ddy * ddy;
+
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestEdge = e;
       }
     }
-    return null;
+
+    return bestEdge;
   }
 
   void _onPointerDown(Offset contentPoint, Offset _) {
     final game = _game;
     if (game == null || _generating || game.isWon) return;
-    final edge = _edgeAt(contentPoint, game.puzzle);
+    final edge = _edgeAt(contentPoint, game.topology);
     if (edge == null) return;
 
     _longPressTimer?.cancel();
@@ -200,7 +225,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   void _onPointerMove(Offset contentPoint, Offset _) {
     final game = _game;
     if (game == null || !game.isStrokeActive) return;
-    final edge = _edgeAt(contentPoint, game.puzzle);
+    final edge = _edgeAt(contentPoint, game.topology);
     if (edge == null) return;
 
     if (_longPressEdge != null && edge != _longPressEdge) {
@@ -234,8 +259,17 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         _elapsedSeconds,
         isPerfect: !_usedUndo,
       );
-      final cells = _config.rows * _config.cols;
-      final tier = cells >= 90 ? 4 : cells >= 60 ? 3 : cells >= 36 ? 2 : 1;
+      final rating = game.puzzle.rating;
+      final cells = _config.cellCount;
+      final sizeTier = cells >= 85 ? 4 : cells >= 55 ? 3 : cells >= 30 ? 2 : 1;
+      final ratingTier = rating.difficultyScore >= 1950
+          ? 4
+          : rating.difficultyScore >= 1600
+              ? 3
+              : rating.difficultyScore >= 1250
+                  ? 2
+                  : 1;
+      final tier = max(sizeTier, ratingTier);
       final earned = CurrencyService.rewardForPuzzle(
         tier: tier,
         isNewBest: outcome.isNewBest,
@@ -249,8 +283,9 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         difficultyLabel: _config.displayBadge,
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
-        extraMetricLabel: '评价',
-        extraMetricValue: _usedUndo ? '通关' : '无撤销完美',
+        extraMetricLabel: '题目评分',
+        extraMetricValue:
+            '${rating.difficultyScore} ${rating.label}${_usedUndo ? '' : ' · 无撤销'}',
         coinsEarned: earned,
         onNewGame: () => _loadNewPuzzle(_config),
       );
@@ -272,11 +307,14 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     final bc = BoardColors.of(context);
     final record = StorageService.instance.getRecord(_config.recordKey);
     final game = _game;
+    final rating = game?.puzzle.rating;
 
-    final contentSize = Size(
-      _config.cols * _cellSize + _boardPad * 2,
-      _config.rows * _cellSize + _boardPad * 2,
-    );
+    final contentSize = game != null
+        ? _contentSizeFor(game.topology)
+        : Size(
+            _config.cols * _squareCellSize + _boardPad * 2,
+            _config.rows * _squareCellSize + _boardPad * 2,
+          );
 
     return Scaffold(
       appBar: AppBar(
@@ -350,7 +388,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
             ),
             child: Row(
               children: [
-                _HudCell(label: 'TIME', value: formatDuration(_elapsedSeconds)),
+                _HudCell(label: '用时', value: formatDuration(_elapsedSeconds)),
                 Container(
                   width: 1,
                   height: 24,
@@ -358,11 +396,24 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                   color: cs.outlineVariant,
                 ),
                 _HudCell(
-                  label: 'BEST',
+                  label: '最佳',
                   value: record.bestSeconds != null
                       ? formatDuration(record.bestSeconds!)
                       : '--:--',
                 ),
+                if (rating != null) ...[
+                  Container(
+                    width: 1,
+                    height: 24,
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    color: cs.outlineVariant,
+                  ),
+                  _HudCell(
+                    label: '难度评分',
+                    value: '${rating.difficultyScore} · ${rating.label}',
+                    accent: true,
+                  ),
+                ],
                 const Spacer(),
                 if (game?.isWon ?? false)
                   Container(
@@ -396,7 +447,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: cs.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(3),
                           border: Border.all(color: cs.outlineVariant),
                         ),
                         child: Row(
@@ -411,7 +462,11 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            const Text('正在生成唯一回路谜题…'),
+                            Text(
+                              _config.isHex
+                                  ? '正在生成六边蜂窝唯一回路…'
+                                  : '正在生成唯一回路谜题…',
+                            ),
                           ],
                         ),
                       ),
@@ -428,7 +483,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                         size: contentSize,
                         painter: _SlitherlinkPainter(
                           game: game,
-                          cellSize: _cellSize,
+                          scale: _unitScale(game.topology),
                           pad: _boardPad,
                           boardColors: bc,
                           errorColor: cs.error,
@@ -547,144 +602,155 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
 class _SlitherlinkPainter extends CustomPainter {
   _SlitherlinkPainter({
     required this.game,
-    required this.cellSize,
+    required this.scale,
     required this.pad,
     required this.boardColors,
     required this.errorColor,
   });
 
   final SlitherlinkGameState game;
-  final double cellSize;
+  final double scale;
   final double pad;
   final BoardColors boardColors;
   final Color errorColor;
 
+  Offset _pt(SlitherlinkTopology topo, double nx, double ny) => Offset(
+        pad + (nx - topo.minX) * scale,
+        pad + (ny - topo.minY) * scale,
+      );
+
   @override
   void paint(Canvas canvas, Size size) {
+    final topo = game.topology;
     final p = game.puzzle;
+    final isHex = topo.variant == SlitherlinkVariant.hex;
 
-    // Clean board backdrop
-    canvas.drawRect(
-      Rect.fromLTWH(
-        pad - 8,
-        pad - 8,
-        p.cols * cellSize + 16,
-        p.rows * cellSize + 16,
-      ),
-      Paint()..color = boardColors.cellRevealed,
-    );
-
-    // Subtle guide grid
-    final guidePaint = Paint()
-      ..color = boardColors.gridMinor.withValues(alpha: 0.45)
-      ..strokeWidth = 1.0;
-    for (var r = 0; r <= p.rows; r++) {
-      final y = pad + r * cellSize;
-      canvas.drawLine(
-        Offset(pad, y),
-        Offset(pad + p.cols * cellSize, y),
-        guidePaint,
+    // 1. Clean board backdrop
+    final cellFill = Paint()..color = boardColors.cellRevealed;
+    if (!isHex) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          pad - 8,
+          pad - 8,
+          topo.width * scale + 16,
+          topo.height * scale + 16,
+        ),
+        cellFill,
       );
-    }
-    for (var c = 0; c <= p.cols; c++) {
-      final x = pad + c * cellSize;
-      canvas.drawLine(
-        Offset(x, pad),
-        Offset(x, pad + p.rows * cellSize),
-        guidePaint,
-      );
-    }
-
-    // Draw clues
-    for (var r = 0; r < p.rows; r++) {
-      for (var c = 0; c < p.cols; c++) {
-        final clue = p.clues[r * p.cols + c];
-        if (clue < 0) continue;
-        final lines = game.cellLineCount(r, c);
-        final color = lines > clue
-            ? errorColor
-            : lines == clue
-                ? boardColors.clueDoneText
-                : boardColors.clueText;
-        final tp = TextPainter(
-          text: TextSpan(
-            text: '$clue',
-            style: TextStyle(
-              color: color,
-              fontSize: cellSize * 0.46,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(
-          canvas,
-          Offset(
-            pad + (c + 0.5) * cellSize - tp.width / 2,
-            pad + (r + 0.5) * cellSize - tp.height / 2,
-          ),
-        );
+    } else {
+      for (var c = 0; c < topo.cellCount; c++) {
+        final verts = topo.cellVertices[c];
+        final path = Path();
+        for (var k = 0; k < verts.length; k++) {
+          final v = verts[k];
+          final pos = _pt(topo, topo.vertexX[v], topo.vertexY[v]);
+          if (k == 0) {
+            path.moveTo(pos.dx, pos.dy);
+          } else {
+            path.lineTo(pos.dx, pos.dy);
+          }
+        }
+        path.close();
+        canvas.drawPath(path, cellFill);
       }
     }
 
-    // Draw horizontal edges
+    // 2. Subtle guide grid along all edges
+    final guidePaint = Paint()
+      ..color = boardColors.gridMinor.withValues(alpha: isHex ? 0.55 : 0.45)
+      ..strokeWidth = 1.0;
+    for (var e = 0; e < topo.edgeCount; e++) {
+      final v1 = topo.edgeV1[e];
+      final v2 = topo.edgeV2[e];
+      canvas.drawLine(
+        _pt(topo, topo.vertexX[v1], topo.vertexY[v1]),
+        _pt(topo, topo.vertexX[v2], topo.vertexY[v2]),
+        guidePaint,
+      );
+    }
+
+    // 3. Draw cell clues
+    final fontSize = isHex ? scale * 0.62 : scale * 0.46;
+    for (var c = 0; c < topo.cellCount; c++) {
+      final clue = p.clues[c];
+      if (clue < 0) continue;
+      final lines = game.cellLineCount(c);
+      final color = lines > clue
+          ? errorColor
+          : lines == clue
+              ? boardColors.clueDoneText
+              : boardColors.clueText;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$clue',
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final center = _pt(topo, topo.cellCenterX[c], topo.cellCenterY[c]);
+      tp.paint(
+        canvas,
+        Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+      );
+    }
+
+    // 4. Draw player lines & crosses
     final linePaint = Paint()
       ..color = boardColors.cellFilled
-      ..strokeWidth = 3.8
-      ..strokeCap = StrokeCap.square;
+      ..strokeWidth = isHex ? 3.5 : 3.8
+      ..strokeCap = isHex ? StrokeCap.round : StrokeCap.square;
     final crossPaint = Paint()
       ..color = boardColors.cellCross
       ..strokeWidth = 1.8
       ..strokeCap = StrokeCap.square;
 
-    for (var r = 0; r <= p.rows; r++) {
-      for (var c = 0; c < p.cols; c++) {
-        final st = game.hEdges[game.hIndex(r, c)];
-        final x1 = pad + c * cellSize;
-        final x2 = pad + (c + 1) * cellSize;
-        final y = pad + r * cellSize;
-        if (st == EdgeState.line) {
-          canvas.drawLine(Offset(x1, y), Offset(x2, y), linePaint);
-        } else if (st == EdgeState.cross) {
-          _drawCross(canvas, Offset((x1 + x2) / 2, y), crossPaint);
-        }
+    for (var e = 0; e < topo.edgeCount; e++) {
+      final st = game.edges[e];
+      if (st == EdgeState.blank) continue;
+      final v1 = topo.edgeV1[e];
+      final v2 = topo.edgeV2[e];
+      final p1 = _pt(topo, topo.vertexX[v1], topo.vertexY[v1]);
+      final p2 = _pt(topo, topo.vertexX[v2], topo.vertexY[v2]);
+      if (st == EdgeState.line) {
+        canvas.drawLine(p1, p2, linePaint);
+      } else if (st == EdgeState.cross) {
+        _drawCross(
+          canvas,
+          Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2),
+          crossPaint,
+          isHex ? 3.8 : 4.5,
+        );
       }
     }
 
-    // Draw vertical edges
-    for (var r = 0; r < p.rows; r++) {
-      for (var c = 0; c <= p.cols; c++) {
-        final st = game.vEdges[game.vIndex(r, c)];
-        final x = pad + c * cellSize;
-        final y1 = pad + r * cellSize;
-        final y2 = pad + (r + 1) * cellSize;
-        if (st == EdgeState.line) {
-          canvas.drawLine(Offset(x, y1), Offset(x, y2), linePaint);
-        } else if (st == EdgeState.cross) {
-          _drawCross(canvas, Offset(x, (y1 + y2) / 2), crossPaint);
-        }
-      }
-    }
-
-    // Draw vertices (highlight >2 degree errors in red!)
-    for (var vr = 0; vr <= p.rows; vr++) {
-      for (var vc = 0; vc <= p.cols; vc++) {
-        final deg = game.vertexDegree(vr, vc);
-        final center = Offset(pad + vc * cellSize, pad + vr * cellSize);
-        if (deg > 2) {
-          canvas.drawCircle(center, 4.8, Paint()..color = errorColor);
-        } else if (deg == 2) {
-          canvas.drawCircle(center, 3.0, Paint()..color = boardColors.cellFilled);
-        } else {
-          canvas.drawCircle(center, 2.3, Paint()..color = boardColors.gridMajor);
-        }
+    // 5. Draw vertices (highlight >2 degree errors in red)
+    for (var v = 0; v < topo.vertexCount; v++) {
+      final deg = game.vertexDegree(v);
+      final center = _pt(topo, topo.vertexX[v], topo.vertexY[v]);
+      if (deg > 2) {
+        canvas.drawCircle(center, 4.6, Paint()..color = errorColor);
+      } else if (deg == 2) {
+        canvas.drawCircle(
+          center,
+          isHex ? 2.7 : 3.0,
+          Paint()..color = boardColors.cellFilled,
+        );
+      } else {
+        canvas.drawCircle(
+          center,
+          isHex ? 2.0 : 2.3,
+          Paint()..color = boardColors.gridMajor,
+        );
       }
     }
   }
 
-  void _drawCross(Canvas canvas, Offset c, Paint p) {
-    const s = 4.5;
+  void _drawCross(Canvas canvas, Offset c, Paint p, double s) {
     canvas.drawLine(Offset(c.dx - s, c.dy - s), Offset(c.dx + s, c.dy + s), p);
     canvas.drawLine(Offset(c.dx + s, c.dy - s), Offset(c.dx - s, c.dy + s), p);
   }
@@ -694,10 +760,15 @@ class _SlitherlinkPainter extends CustomPainter {
 }
 
 class _HudCell extends StatelessWidget {
-  const _HudCell({required this.label, required this.value});
+  const _HudCell({
+    required this.label,
+    required this.value,
+    this.accent = false,
+  });
 
   final String label;
   final String value;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
@@ -709,19 +780,18 @@ class _HudCell extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 9.5,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
             color: cs.onSurfaceVariant,
           ),
         ),
         Text(
           value,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 13.5,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
-            color: cs.onSurface,
+            color: accent ? cs.primary : cs.onSurface,
           ),
         ),
       ],
@@ -746,11 +816,11 @@ class _IconBtn extends StatelessWidget {
     return Material(
       color: cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(3),
         side: BorderSide(color: cs.outlineVariant),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(3),
         onTap: enabled ? onTap : null,
         child: SizedBox(
           width: 48,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/haptic_service.dart';
 
-/// Illustrated Slitherlink Guide + Classic Pattern Diagrams + Algorithm Principles.
+/// Illustrated Slitherlink Guide + Classic/Hex Pattern Diagrams + Algorithm Principles.
 Future<void> showSlitherlinkGuideSheet(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
   return showModalBottomSheet<void>(
@@ -50,8 +50,8 @@ Future<void> showSlitherlinkGuideSheet(BuildContext context) {
                                 const SizedBox(height: 2),
                                 Text(
                                   showCode
-                                      ? '单连通区域边界构造与确定性线索剪枝'
-                                      : '沿点阵格线画出唯一闭合回路',
+                                      ? '统一平面图拓扑、确定性剪枝与求解器级难度评分'
+                                      : '沿点阵或蜂窝格线画出唯一闭合回路',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: cs.onSurfaceVariant,
@@ -127,33 +127,50 @@ Future<void> showSlitherlinkGuideSheet(BuildContext context) {
 List<Widget> _buildGuideContent(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
   return [
-    _GuideBlock(
+    const _GuideBlock(
       tag: '基础玩法与手势',
       title: '画出一条不分叉、不交叉的唯一闭合回路',
-      body: '格子里的数字（0–3）表示它四周恰好有几条边属于回路；空网格不限制边数。\n'
+      body: '格子里的数字表示它四周恰好有几条边属于回路（经典方格 0–3，六边蜂窝 0–5）；空格不限制边数。\n'
           '• 磁吸划动：手指顺着格线滑动即可连续画线或标 ×；起手边的状态自动锁定本次拖动行为。\n'
           '• 模式反转：底部一键切换「点按画线 / 长按标 ×」与「点按标 × / 长按画线」并自动记忆。\n'
           '• 冲突提醒：分叉顶点（超过 2 条线）或超额数字会自动标红。',
     ),
     Divider(height: 24, color: cs.outlineVariant),
-    _GuideBlock(
+    const _GuideBlock(
+      tag: '真变体 · 六边蜂窝 (0–5)',
+      title: '每格六边、顶点度数上限为 3 的全新推演体验',
+      body: '六边蜂窝网格中，每个内部顶点仅连接 3 条边，外边界顶点仅连接 2 条边：\n'
+          '• 边界度 2 顶点上的两条边必然「同画或同空」，落在 1 或 5 格上会立刻锁死外角。\n'
+          '• 内部度 3 顶点只要有一条边标 ×，其余两条边立刻形成强绑定对；若有一条线，另两条必一画一空。\n'
+          '• 相邻的 5-5 或 5 与 0 的组合能迅速引发长链传导。',
+    ),
+    Divider(height: 24, color: cs.outlineVariant),
+    const _GuideBlock(
       tag: '定式 01 · 角落的 3',
       title: '角落位置天然锁死两条外角边',
       body: '看图：放在棋盘角落的 3，如果外侧两条角边有任何一条不画，剩下的 3 条边无论怎么选都会在角顶点形成死胡同 → 外侧两条角边必画！',
-      diagram: const _SlitherMiniDiagram(kind: _SlitherDiagramKind.corner3),
+      diagram: _SlitherMiniDiagram(kind: _SlitherDiagramKind.corner3),
     ),
     Divider(height: 24, color: cs.outlineVariant),
-    _GuideBlock(
+    const _GuideBlock(
       tag: '定式 02 · 相邻 3-3',
       title: '两个紧挨的 3 必画三条平行边',
       body: '看图：两个左右相邻的 3，中间共享边与左右两侧的外边一共三条平行线必定全画（否则中间两个顶点会同时产生分叉）。',
-      diagram: const _SlitherMiniDiagram(kind: _SlitherDiagramKind.adj33),
+      diagram: _SlitherMiniDiagram(kind: _SlitherDiagramKind.adj33),
+    ),
+    Divider(height: 24, color: cs.outlineVariant),
+    const _GuideBlock(
+      tag: '题目难度评分（800–2400）',
+      title: '由内置求解器实测推理深度自动定级',
+      body: '每道题都会依据求解器实际用到的最高技巧层级（基础传播 → 角偶定式 → 防提前闭环）、传播轮数与线索稀疏度评出标准化分值：\n'
+          '• 入门（800–1099）· 进阶（1100–1399）· 熟练（1400–1749）\n'
+          '• 专家（1750–2049）· 大师（2050–2400）',
     ),
     Divider(height: 24, color: cs.outlineVariant),
     const _GuideBlock(
       tag: '灵感点 ◆',
       title: '通关奖励规则',
-      body: '通关按棋盘规格奖励 +1 / +2 / +3 / +4 ◆（破个人最佳用时额外 +1 ◆）。右上角可随时清空标记重新推演（支持撤销），撤销永久免费。',
+      body: '通关按棋盘规格与题目难度评分综合奖励 +1 ~ +4 ◆（破个人最佳用时额外 +1 ◆）。右上角可随时清空标记重新推演（支持撤销），撤销永久免费。',
     ),
   ];
 }
@@ -162,15 +179,21 @@ List<Widget> _buildCodeContent(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
   return [
     const _GuideBlock(
-      tag: '01 · 无捏合单连通区域构造',
-      title: '拓扑保证目标必为单一简单闭合回路',
-      body: '生成器先在格网内随机生长一块单连通内部区域，同时验证外部区域连通且不存在 2×2 棋盘对角“捏合顶点”，从而从拓扑上 100% 保证其边界是一条单一闭合回路。',
+      tag: '01 · 统一平面图拓扑与无捏合回路构造',
+      title: '一套图模型同时驱动经典方格与六边蜂窝',
+      body: '引擎将方格与正六边形蜂窝统一抽象为 Cell–Edge–Vertex 平面图。生成闭合回路时采用低邻接度伸展权重与外接矩形扩张激励，确保回路舒展覆盖各边且面积占比合理；方格校验 2×2 捏合与外部连通性，六边形因顶点度数 ≤ 3 天然无捏合，仅需校验外部单连通即可 100% 保证单一闭合回路。',
     ),
     Divider(height: 24, color: cs.outlineVariant),
     const _GuideBlock(
-      tag: '02 · 确定性求解器驱动线索剪枝',
-      title: '逐格挖空并校验唯一解',
-      body: '算出每格精确数字后，随机尝试挖空数字并用内置求解器（格数传播 + 顶点度数 0/2 约束 + 死胡同消除）校验——只有仍能唯一推出的挖空才被保留。',
+      tag: '02 · 优先剪除连续 0 与确定性唯一解校验',
+      title: '分层挖空压低 0 提示密度',
+      body: '挖空阶段按「成片连续 0 → 孤立 0 → 非 0 数字」的顺序逐格尝试，并由确定性求解器（格数传播 + 顶点 0/2 度数约束 + 绑定角偶性 + 防提前闭合子回路）校验，确保每道题 100% 逻辑唯一可解且盘面紧凑耐玩。',
+    ),
+    Divider(height: 24, color: cs.outlineVariant),
+    const _GuideBlock(
+      tag: '03 · 求解器级难度评分（800–2400）',
+      title: '阶梯式规则触发量化真实思考强度',
+      body: '求解器仅在低阶规则停滞时才启用高阶定式，准确统计最高技巧层级、角偶步数、防闭环步数与总传播轮数，结合线索稀疏度与拓扑复杂度映射为 800–2400 标准化评分。',
     ),
   ];
 }
@@ -326,10 +349,8 @@ class _SlitherDiagramPainter extends CustomPainter {
       case _SlitherDiagramKind.corner3:
         const ox = 20.0;
         const oy = 18.0;
-        // 1x1 corner cell
         canvas.drawRect(const Rect.fromLTWH(ox, oy, s, s),
             gridPaint..style = PaintingStyle.stroke);
-        // Top & left outer corner edges mandatory
         canvas.drawLine(
             const Offset(ox, oy), const Offset(ox + s, oy), linePaint);
         canvas.drawLine(
@@ -349,12 +370,10 @@ class _SlitherDiagramPainter extends CustomPainter {
       case _SlitherDiagramKind.adj33:
         const ox = 16.0;
         const oy = 18.0;
-        // 1x2 cells
         canvas.drawRect(const Rect.fromLTWH(ox, oy, s, s),
             gridPaint..style = PaintingStyle.stroke);
         canvas.drawRect(const Rect.fromLTWH(ox + s, oy, s, s),
             gridPaint..style = PaintingStyle.stroke);
-        // Three vertical parallel edges mandatory
         for (var i = 0; i <= 2; i++) {
           final x = ox + i * s;
           canvas.drawLine(Offset(x, oy), Offset(x, oy + s), linePaint);

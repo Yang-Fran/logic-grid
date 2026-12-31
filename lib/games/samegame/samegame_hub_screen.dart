@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
+import '../../widgets/game_modals.dart';
 import 'samegame_engine.dart';
 import 'samegame_screen.dart';
 
@@ -13,8 +14,6 @@ class SameGameHubScreen extends StatefulWidget {
 }
 
 class _SameGameHubScreenState extends State<SameGameHubScreen> {
-  SameGameVariant _variant = SameGameVariant.classic;
-
   Future<void> _openPlay(SameGameConfig config) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => SameGameScreen(config: config)),
@@ -22,10 +21,49 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
     if (mounted) setState(() {});
   }
 
+  void _openGuideSheet() {
+    showGameGuideSheet(
+      context,
+      code: 'SAMEGAME',
+      title: '同色消除',
+      subtitle: '经典清盘规则、计分方式与高分策略',
+      gameplaySections: const [
+        GuideSection(
+          indexLabel: '01',
+          title: '点选预览 · 再点消除',
+          body: '轻点任意 2 个及以上相连的同色方块会高亮预览整个连通块及可得分数，再次轻点即可消除；上方方块受重力下落，整列清空后右侧列自动向左靠拢。',
+        ),
+        GuideSection(
+          indexLabel: '02',
+          title: '平方级得分与清盘奖励',
+          body: '单次消除 k 格得分为 (k−1)² × 5：消 2 格得 5 分，消 10 格得 405 分。清空全盘无任何残留方块时，额外获得 +500 清盘奖励！',
+        ),
+        GuideSection(
+          indexLabel: '03',
+          title: '攒块与收尾策略',
+          body: '优先消掉阻碍大块合并的零散杂色，把主力颜色在底部或同侧汇成超大连通块再一口气引爆；收尾时注意避免留下无法配对的孤立单格，常规撤销永久免费。',
+        ),
+      ],
+      algorithmSubtitle: '四邻域 Flood-Fill + 列重力压缩与空列左移',
+      algorithmSections: const [
+        GuideSection(
+          indexLabel: '01',
+          title: '四邻域连通块搜索',
+          body: '点击方块时通过非递归显式栈 DFS/BFS 遍历上下左右四邻域，线性时间找出完整同色连通块并实时计算预览分值 (k−1)² × 5。',
+        ),
+        GuideSection(
+          indexLabel: '02',
+          title: '双指针重力下沉与空列左移',
+          body: '确认消除后先逐列使用读写双指针将非空方块下沉到底部，再按列扫描将非空列整体向左压缩，最后检测残余格数是否为 0 或是否仍存在相邻同色对以判定终局。',
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final presets = SameGameConfig.presetsFor(_variant);
+    final presets = SameGameConfig.presetsFor();
 
     var highScore = 0;
     var maxBlast = 0;
@@ -41,6 +79,16 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('同色消除'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              _openGuideSheet();
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
@@ -67,7 +115,7 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _variant.description,
+                      SameGameVariant.classic.description,
                       style: TextStyle(
                         fontSize: 13,
                         color: cs.onSurfaceVariant,
@@ -79,54 +127,11 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              for (final v in SameGameVariant.values) ...[
-                Expanded(
-                  child: Material(
-                    color: _variant == v
-                        ? cs.primary.withValues(alpha: 0.12)
-                        : cs.surfaceContainerLowest,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                      side: BorderSide(
-                        color: _variant == v ? cs.primary : cs.outlineVariant,
-                        width: _variant == v ? 1.5 : 1,
-                      ),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () {
-                        HapticService.selection();
-                        setState(() => _variant = v);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        child: Center(
-                          child: Text(
-                            v.label,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  _variant == v ? cs.primary : cs.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (v != SameGameVariant.values.last) const SizedBox(width: 8),
-              ],
-            ],
-          ),
-          const SizedBox(height: 14),
           Container(
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
               border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: IntrinsicHeight(
               child: Row(
@@ -153,7 +158,7 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
               border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: Column(
               children: [
@@ -198,7 +203,7 @@ class _SameGameHubScreenState extends State<SameGameHubScreen> {
                             Text(
                               '${StorageService.instance.getArcadeRecord(presets[i].recordKey).highScore}',
                               style: TextStyle(
-                                fontSize: 13.5,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
