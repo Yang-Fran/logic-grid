@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'home/home_screen.dart';
 import 'services/currency_service.dart';
+import 'services/rating_service.dart';
 import 'services/storage_service.dart';
 import 'theme/app_theme.dart';
 
@@ -8,6 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await StorageService.instance.init();
   await CurrencyService.instance.init();
+  await RatingService.instance.init();
   runApp(const PuzzleCollectionApp());
 }
 
