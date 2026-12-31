@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+import '../games/binairo/binairo_engine.dart';
+import '../games/binairo/binairo_screen.dart';
 import '../games/breakout/breakout_engine.dart';
 import '../games/breakout/breakout_hub_screen.dart';
+import '../games/fifteen/fifteen_engine.dart';
+import '../games/fifteen/fifteen_screen.dart';
 import '../games/hexlink/hexlink_engine.dart';
 import '../games/hexlink/hexlink_hub_screen.dart';
+import '../games/loopover/loopover_engine.dart';
+import '../games/loopover/loopover_screen.dart';
 import '../games/minesweeper/minesweeper_engine.dart';
 import '../games/minesweeper/minesweeper_hub_screen.dart';
 import '../games/minesweeper/minesweeper_screen.dart';
@@ -11,13 +17,21 @@ import '../games/net/net_hub_screen.dart';
 import '../games/nonogram/nonogram_engine.dart';
 import '../games/nonogram/nonogram_hub_screen.dart';
 import '../games/nonogram/nonogram_screen.dart';
+import '../games/numberlink/numberlink_engine.dart';
+import '../games/numberlink/numberlink_screen.dart';
+import '../games/polyomino/polyomino_engine.dart';
+import '../games/polyomino/polyomino_screen.dart';
 import '../games/samegame/samegame_engine.dart';
 import '../games/samegame/samegame_hub_screen.dart';
+import '../games/schulte/schulte_engine.dart';
+import '../games/schulte/schulte_screen.dart';
 import '../games/slitherlink/slitherlink_engine.dart';
 import '../games/slitherlink/slitherlink_hub_screen.dart';
 import '../games/slitherlink/slitherlink_screen.dart';
 import '../games/snake/snake_engine.dart';
 import '../games/snake/snake_hub_screen.dart';
+import '../games/sudoku/sudoku_engine.dart';
+import '../games/sudoku/sudoku_screen.dart';
 import '../games/tilelink/tilelink_engine.dart';
 import '../games/tilelink/tilelink_hub_screen.dart';
 import '../games/untangle/untangle_engine.dart';
@@ -148,6 +162,27 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final v in SnakeVariant.values)
         for (final p in SnakeConfig.presetsFor(v)) p.recordKey,
     ]);
+    final schulteWins = _totalWinsForKeys(
+      [for (final p in SchulteConfig.presets) p.recordKey],
+    );
+    final numberlinkWins = _totalWinsForKeys(
+      [for (final p in NumberlinkConfig.presets) p.recordKey],
+    );
+    final polyominoWins = _totalWinsForKeys(
+      [for (final p in PolyominoConfig.presets) p.recordKey],
+    );
+    final binairoWins = _totalWinsForKeys(
+      [for (final p in BinairoConfig.presets) p.recordKey],
+    );
+    final sudokuWins = _totalWinsForKeys(
+      [for (final p in SudokuConfig.presets) p.recordKey],
+    );
+    final fifteenWins = _totalWinsForKeys(
+      [for (final p in FifteenConfig.presets) p.recordKey],
+    );
+    final loopoverWins = _totalWinsForKeys(
+      [for (final p in LoopoverConfig.presets) p.recordKey],
+    );
 
     final catalog = <_GameCatalogEntry>[
       _GameCatalogEntry(
@@ -271,6 +306,76 @@ class _HomeScreenState extends State<HomeScreen> {
         emblem: const SnakeEmblem(size: 44),
         hasSave: false,
         onOpenHub: () => _pushAndRefresh(const SnakeHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'sudoku',
+        category: _HomeCategory.logic,
+        title: '数独',
+        tagline: '行列九宫不重复，唯一解推理',
+        statLabel: sudokuWins > 0 ? '通关 $sudokuWins' : '',
+        emblem: const SudokuEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const SudokuHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'binairo',
+        category: _HomeCategory.logic,
+        title: '黑白平衡',
+        tagline: '行列双色各半，禁止三连',
+        statLabel: binairoWins > 0 ? '通关 $binairoWins' : '',
+        emblem: const BinairoEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const BinairoHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'numberlink',
+        category: _HomeCategory.logic,
+        title: '同色连线',
+        tagline: '同色端点相连，不交叉密铺全盘',
+        statLabel: numberlinkWins > 0 ? '通关 $numberlinkWins' : '',
+        emblem: const NumberlinkEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const NumberlinkHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'polyomino',
+        category: _HomeCategory.casual,
+        title: '拼块密铺',
+        tagline: '旋转翻转多连块，严丝合缝铺满',
+        statLabel: polyominoWins > 0 ? '通关 $polyominoWins' : '',
+        emblem: const PolyominoEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const PolyominoHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'fifteen',
+        category: _HomeCategory.casual,
+        title: '数字华容道',
+        tagline: '滑动数字块归位，支持整排连推',
+        statLabel: fifteenWins > 0 ? '通关 $fifteenWins' : '',
+        emblem: const FifteenEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const FifteenHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'loopover',
+        category: _HomeCategory.casual,
+        title: '环面滑块',
+        tagline: '无空格循环推行列，平面魔方',
+        statLabel: loopoverWins > 0 ? '通关 $loopoverWins' : '',
+        emblem: const LoopoverEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const LoopoverHubScreen()),
+      ),
+      _GameCatalogEntry(
+        id: 'schulte',
+        category: _HomeCategory.arcade,
+        title: '舒尔特方格',
+        tagline: '按序速点数字，刷新专注力纪录',
+        statLabel: schulteWins > 0 ? '完成 $schulteWins' : '',
+        emblem: const SchulteEmblem(size: 44),
+        hasSave: false,
+        onOpenHub: () => _pushAndRefresh(const SchulteHubScreen()),
       ),
     ];
 

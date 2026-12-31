@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Swiss geometric emblem for the App Logo.
@@ -897,9 +898,9 @@ class _HexLinkEmblemPainter extends CustomPainter {
     Path hexAt(double cx, double cy, double r) {
       final path = Path();
       for (var i = 0; i < 6; i++) {
-        final angle = (60 * i - 30) * 3.1415926535 / 180;
-        final x = cx + r * _cos(angle);
-        final y = cy + r * _sin(angle);
+        final angle = (60 * i - 30) * math.pi / 180;
+        final x = cx + r * math.cos(angle);
+        final y = cy + r * math.sin(angle);
         if (i == 0) {
           path.moveTo(x, y);
         } else {
@@ -920,21 +921,310 @@ class _HexLinkEmblemPainter extends CustomPainter {
     canvas.drawPath(hexAt(s * 0.50, s * 0.62, r), Paint()..color = ink);
   }
 
-  double _cos(double a) =>
-      a == 0 ? 1.0 : (a.abs() < 1e-6 ? 1.0 : _taylorCos(a));
-  double _sin(double a) => _taylorSin(a);
-
-  double _taylorCos(double x) {
-    final x2 = x * x;
-    return 1 - x2 / 2 + x2 * x2 / 24 - x2 * x2 * x2 / 720;
-  }
-
-  double _taylorSin(double x) {
-    final x2 = x * x;
-    return x * (1 - x2 / 6 + x2 * x2 / 120 - x2 * x2 * x2 / 5040);
-  }
-
   @override
   bool shouldRepaint(covariant _HexLinkEmblemPainter oldDelegate) =>
       ink != oldDelegate.ink || accent != oldDelegate.accent;
+}
+
+/// Swiss emblem for Schulte Grid (focus speed grid).
+class SchulteEmblem extends StatelessWidget {
+  const SchulteEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 0,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Numberlink / Flow.
+class NumberlinkEmblem extends StatelessWidget {
+  const NumberlinkEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 1,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Polyomino Packing.
+class PolyominoEmblem extends StatelessWidget {
+  const PolyominoEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 2,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Binairo / Unruly.
+class BinairoEmblem extends StatelessWidget {
+  const BinairoEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 3,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Sudoku.
+class SudokuEmblem extends StatelessWidget {
+  const SudokuEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 4,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Fifteen (Sliding Puzzle).
+class FifteenEmblem extends StatelessWidget {
+  const FifteenEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 5,
+      ),
+    );
+  }
+}
+
+/// Swiss emblem for Loopover (Torus Slider).
+class LoopoverEmblem extends StatelessWidget {
+  const LoopoverEmblem({super.key, this.size = 44});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _SimpleGridEmblemPainter(
+        ink: cs.onSurface,
+        accent: cs.primary,
+        muted: cs.outlineVariant,
+        kind: 6,
+      ),
+    );
+  }
+}
+
+class _SimpleGridEmblemPainter extends CustomPainter {
+  _SimpleGridEmblemPainter({
+    required this.ink,
+    required this.accent,
+    required this.muted,
+    required this.kind,
+  });
+
+  final Color ink;
+  final Color accent;
+  final Color muted;
+  final int kind;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    canvas.drawRect(
+      Rect.fromLTWH(0.6, 0.6, s - 1.2, s - 1.2),
+      Paint()
+        ..color = muted
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    final gridP = Paint()
+      ..color = muted
+      ..strokeWidth = 1.0;
+
+    switch (kind) {
+      case 0: // Schulte: 3x3 grid + center accent crosshair
+        final step = s / 3;
+        for (var i = 1; i < 3; i++) {
+          canvas.drawLine(Offset(i * step, 1), Offset(i * step, s - 1), gridP);
+          canvas.drawLine(Offset(1, i * step), Offset(s - 1, i * step), gridP);
+        }
+        canvas.drawRect(
+          Rect.fromLTWH(step + 2.5, step + 2.5, step - 5, step - 5),
+          Paint()..color = accent,
+        );
+        canvas.drawCircle(Offset(step * 0.5, step * 0.5), 2.2, Paint()..color = ink);
+        canvas.drawCircle(Offset(step * 2.5, step * 2.5), 2.2, Paint()..color = ink);
+
+      case 1: // Numberlink: two non-crossing orthogonal pipes with dots
+        final p1 = Path()
+          ..moveTo(s * 0.24, s * 0.26)
+          ..lineTo(s * 0.24, s * 0.74)
+          ..lineTo(s * 0.74, s * 0.74);
+        canvas.drawPath(
+          p1,
+          Paint()
+            ..color = accent
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.0
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+        final p2 = Path()
+          ..moveTo(s * 0.50, s * 0.26)
+          ..lineTo(s * 0.74, s * 0.26)
+          ..lineTo(s * 0.74, s * 0.50);
+        canvas.drawPath(
+          p2,
+          Paint()
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.6
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+        for (final pt in [Offset(s * 0.24, s * 0.26), Offset(s * 0.74, s * 0.74)]) {
+          canvas.drawCircle(pt, 3.6, Paint()..color = accent);
+        }
+        for (final pt in [Offset(s * 0.50, s * 0.26), Offset(s * 0.74, s * 0.50)]) {
+          canvas.drawCircle(pt, 3.2, Paint()..color = ink);
+        }
+
+      case 2: // Polyomino: interlocking L-piece & T-piece
+        final u = (s - 10) / 3;
+        const o = 5.0;
+        final accentP = Paint()..color = accent;
+        final inkP = Paint()..color = ink;
+        for (final cell in const [(0, 0), (1, 0), (2, 0), (2, 1)]) {
+          canvas.drawRect(
+            Rect.fromLTWH(o + cell.$2 * u + 1, o + cell.$1 * u + 1, u - 2, u - 2),
+            accentP,
+          );
+        }
+        for (final cell in const [(0, 1), (0, 2), (1, 1), (1, 2)]) {
+          canvas.drawRect(
+            Rect.fromLTWH(o + cell.$2 * u + 1, o + cell.$1 * u + 1, u - 2, u - 2),
+            inkP,
+          );
+        }
+
+      case 3: // Binairo: alternating filled circles and hollow rings
+        final step = s / 3;
+        final fillP = Paint()..color = ink;
+        final accP = Paint()..color = accent;
+        final ringP = Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6;
+        final r = step * 0.28;
+        canvas.drawCircle(Offset(step * 0.5, step * 0.5), r, fillP);
+        canvas.drawCircle(Offset(step * 1.5, step * 0.5), r, ringP);
+        canvas.drawCircle(Offset(step * 2.5, step * 0.5), r, accP);
+        canvas.drawCircle(Offset(step * 0.5, step * 1.5), r, ringP);
+        canvas.drawCircle(Offset(step * 1.5, step * 1.5), r, accP);
+        canvas.drawCircle(Offset(step * 2.5, step * 1.5), r, fillP);
+        canvas.drawCircle(Offset(step * 0.5, step * 2.5), r, accP);
+        canvas.drawCircle(Offset(step * 1.5, step * 2.5), r, fillP);
+        canvas.drawCircle(Offset(step * 2.5, step * 2.5), r, ringP);
+
+      case 4: // Sudoku: crisp 3x3 subgrid with bold inner lines + accent cell
+        final step = s / 3;
+        final boldP = Paint()
+          ..color = ink
+          ..strokeWidth = 1.5;
+        for (var i = 1; i < 3; i++) {
+          canvas.drawLine(Offset(i * step, 1), Offset(i * step, s - 1), boldP);
+          canvas.drawLine(Offset(1, i * step), Offset(s - 1, i * step), boldP);
+        }
+        canvas.drawRect(
+          Rect.fromLTWH(2.5, 2.5, step - 5, step - 5),
+          Paint()..color = accent.withValues(alpha: 0.22),
+        );
+        canvas.drawCircle(Offset(step * 0.5, step * 0.5), 2.8, Paint()..color = accent);
+        canvas.drawCircle(Offset(step * 1.5, step * 1.5), 2.4, Paint()..color = ink);
+        canvas.drawCircle(Offset(step * 2.5, step * 0.5), 2.4, Paint()..color = ink);
+        canvas.drawCircle(Offset(step * 1.5, step * 2.5), 2.4, Paint()..color = ink);
+
+      case 5: // Fifteen: 3x3 tiles with bottom-right empty slot
+        final u = (s - 10) / 3;
+        const o = 5.0;
+        for (var r = 0; r < 3; r++) {
+          for (var c = 0; c < 3; c++) {
+            if (r == 2 && c == 2) continue;
+            final isAcc = (r == 2 && c == 1) || (r == 1 && c == 2);
+            canvas.drawRect(
+              Rect.fromLTWH(o + c * u + 1, o + r * u + 1, u - 2, u - 2),
+              Paint()..color = isAcc ? accent : ink.withValues(alpha: 0.85),
+            );
+          }
+        }
+
+      case 6: // Loopover: 3x3 grid + wrap arrows on middle row
+        final step = s / 3;
+        for (var i = 1; i < 3; i++) {
+          canvas.drawLine(Offset(i * step, 1), Offset(i * step, s - 1), gridP);
+          canvas.drawLine(Offset(1, i * step), Offset(s - 1, i * step), gridP);
+        }
+        canvas.drawRect(
+          Rect.fromLTWH(2, step + 2, s - 4, step - 4),
+          Paint()..color = accent.withValues(alpha: 0.20),
+        );
+        final arrowP = Paint()
+          ..color = accent
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(s * 0.22, s * 0.5), Offset(s * 0.78, s * 0.5), arrowP);
+        canvas.drawLine(Offset(s * 0.66, s * 0.38), Offset(s * 0.78, s * 0.5), arrowP);
+        canvas.drawLine(Offset(s * 0.66, s * 0.62), Offset(s * 0.78, s * 0.5), arrowP);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SimpleGridEmblemPainter oldDelegate) =>
+      ink != oldDelegate.ink || accent != oldDelegate.accent || kind != oldDelegate.kind;
 }

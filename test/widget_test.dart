@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:puzzle_collection/games/binairo/binairo_engine.dart';
 import 'package:puzzle_collection/games/breakout/breakout_engine.dart';
+import 'package:puzzle_collection/games/fifteen/fifteen_engine.dart';
 import 'package:puzzle_collection/games/hexlink/hexlink_engine.dart';
+import 'package:puzzle_collection/games/loopover/loopover_engine.dart';
 import 'package:puzzle_collection/games/minesweeper/minesweeper_engine.dart';
 import 'package:puzzle_collection/games/net/net_engine.dart';
 import 'package:puzzle_collection/games/nonogram/nonogram_engine.dart';
+import 'package:puzzle_collection/games/numberlink/numberlink_engine.dart';
+import 'package:puzzle_collection/games/polyomino/polyomino_engine.dart';
 import 'package:puzzle_collection/games/samegame/samegame_engine.dart';
+import 'package:puzzle_collection/games/schulte/schulte_engine.dart';
 import 'package:puzzle_collection/games/slitherlink/slitherlink_engine.dart';
 import 'package:puzzle_collection/games/snake/snake_engine.dart';
+import 'package:puzzle_collection/games/sudoku/sudoku_engine.dart';
 import 'package:puzzle_collection/games/tilelink/tilelink_engine.dart';
 import 'package:puzzle_collection/games/untangle/untangle_engine.dart';
 import 'package:puzzle_collection/games/watersort/watersort_engine.dart';
@@ -182,6 +189,37 @@ void main() {
       expect(hex.findHexPath(0, 0, 0, 2), isNotNull);
       expect(hex.tapCell(0, 0), 0);
       expect(hex.tapCell(0, 2), 2);
+    });
+
+    test('7 new basic games (Schulte, Fifteen, Loopover, Binairo, Sudoku, Numberlink, Polyomino) work cleanly', () {
+      final schulte = SchulteGameState.generate(3, seed: 1);
+      expect(schulte.numbers.length, 9);
+      final idx1 = schulte.numbers.indexOf(1);
+      expect(schulte.tapCell(idx1), isTrue);
+      expect(schulte.nextExpected, 2);
+
+      final fifteen = FifteenGameState.generate(3, seed: 2);
+      expect(fifteen.isWon, isFalse);
+      expect(fifteen.tiles.length, 9);
+
+      final loopover = LoopoverGameState.generate(3, seed: 3);
+      expect(loopover.isWon, isFalse);
+      loopover.shiftRow(0, 1);
+      expect(loopover.moves, 1);
+
+      final binairo = generateBinairoSync(BinairoConfig.s6, seed: 4);
+      expect(binairo.solution.length, 36);
+
+      final sudoku = generateSudokuSync(SudokuConfig.easy, seed: 5);
+      expect(sudoku.solution.length, 81);
+      final sState = SudokuGameState(sudoku);
+      expect(sState.isWon, isFalse);
+
+      final nl = generateNumberlinkPuzzle(5, seed: 6);
+      expect(nl.pairCount, greaterThanOrEqualTo(3));
+
+      final poly = generatePolyominoPuzzle(PolyominoConfig.s4x4, seed: 7);
+      expect(poly.pieces.length, greaterThanOrEqualTo(3));
     });
   });
 
