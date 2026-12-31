@@ -399,57 +399,91 @@ class _FifteenScreenState extends State<FifteenScreen> {
                   padding: const EdgeInsets.all(16),
                   child: AspectRatio(
                     aspectRatio: 1,
-                    child: GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: n,
-                        crossAxisSpacing: 6,
-                        mainAxisSpacing: 6,
-                      ),
-                      itemCount: _game.tiles.length,
-                      itemBuilder: (context, idx) {
-                        final val = _game.tiles[idx];
-                        if (val == 0) {
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainer.withValues(alpha: 0.6),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          );
-                        }
-                        final inPlace = val == idx + 1;
-                        return Material(
-                          color: inPlace
-                              ? cs.primary.withValues(alpha: 0.14)
-                              : cs.surfaceContainerLowest,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(3),
-                            side: BorderSide(
-                              color: inPlace
-                                  ? cs.primary.withValues(alpha: 0.6)
-                                  : cs.outlineVariant,
-                              width: inPlace ? 1.4 : 1.0,
-                            ),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(3),
-                            onTap: () {
-                              if (_game.tapTile(idx)) _afterMove();
-                            },
-                            child: Center(
-                              child: Text(
-                                '$val',
-                                style: TextStyle(
-                                  fontSize: n == 3 ? 30 : n == 4 ? 24 : 19,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: inPlace ? cs.primary : cs.onSurface,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const gap = 6.0;
+                        final side = constraints.maxWidth;
+                        final cell = (side - gap * (n - 1)) / n;
+                        return Stack(
+                          children: [
+                            // Subtle recessed slot grid underneath
+                            for (var idx = 0; idx < n * n; idx++)
+                              Positioned(
+                                left: (idx % n) * (cell + gap),
+                                top: (idx ~/ n) * (cell + gap),
+                                width: cell,
+                                height: cell,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: cs.surfaceContainer
+                                        .withValues(alpha: 0.55),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+                            // Smoothly gliding tiles keyed by tile value!
+                            for (var idx = 0; idx < _game.tiles.length; idx++)
+                              if (_game.tiles[idx] != 0)
+                                AnimatedPositioned(
+                                  key: ValueKey(_game.tiles[idx]),
+                                  duration: const Duration(milliseconds: 135),
+                                  curve: Curves.easeOutCubic,
+                                  left: (idx % n) * (cell + gap),
+                                  top: (idx ~/ n) * (cell + gap),
+                                  width: cell,
+                                  height: cell,
+                                  child: Builder(
+                                    builder: (_) {
+                                      final val = _game.tiles[idx];
+                                      final inPlace = val == idx + 1;
+                                      return Material(
+                                        color: inPlace
+                                            ? cs.primary.withValues(alpha: 0.14)
+                                            : cs.surfaceContainerLowest,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                          side: BorderSide(
+                                            color: inPlace
+                                                ? cs.primary
+                                                    .withValues(alpha: 0.6)
+                                                : cs.outlineVariant,
+                                            width: inPlace ? 1.4 : 1.0,
+                                          ),
+                                        ),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                          onTap: () {
+                                            if (_game.tapTile(idx)) {
+                                              _afterMove();
+                                            }
+                                          },
+                                          child: Center(
+                                            child: Text(
+                                              '$val',
+                                              style: TextStyle(
+                                                fontSize: n == 3
+                                                    ? 30
+                                                    : n == 4
+                                                        ? 24
+                                                        : 19,
+                                                fontWeight: FontWeight.w800,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                                color: inPlace
+                                                    ? cs.primary
+                                                    : cs.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                          ],
                         );
                       },
                     ),

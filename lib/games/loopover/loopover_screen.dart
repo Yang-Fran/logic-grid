@@ -400,8 +400,95 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
                   aspectRatio: 1,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
+                      const gap = 5.0;
                       final boardSide = constraints.maxWidth;
                       final cellStep = boardSide / n;
+                      final tileSize = cellStep - gap;
+
+                      Widget buildTile(int val, int targetIdx) {
+                        final homeRow = (val - 1) ~/ n;
+                        final rowTint =
+                            _rowColors[homeRow % _rowColors.length];
+                        final inPlace = val == targetIdx + 1;
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: rowTint.withValues(
+                              alpha: inPlace ? 0.24 : 0.09,
+                            ),
+                            border: Border.all(
+                              color: inPlace ? rowTint : cs.outlineVariant,
+                              width: inPlace ? 1.5 : 1.0,
+                            ),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '$val',
+                            style: TextStyle(
+                              fontSize: n == 3 ? 28 : n == 4 ? 22 : 18,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: inPlace ? rowTint : cs.onSurface,
+                            ),
+                          ),
+                        );
+                      }
+
+                      final tileWidgets = <Widget>[];
+                      for (var r = 0; r < n; r++) {
+                        for (var c = 0; c < n; c++) {
+                          final idx = r * n + c;
+                          final val = _game.tiles[idx];
+                          final movingRow =
+                              _dragHorizontal == true && _dragRow == r;
+                          final movingCol =
+                              _dragHorizontal == false && _dragCol == c;
+                          final dx = movingRow ? _accum : 0.0;
+                          final dy = movingCol ? _accum : 0.0;
+                          final baseLeft = c * cellStep + gap / 2;
+                          final baseTop = r * cellStep + gap / 2;
+
+                          tileWidgets.add(
+                            Positioned(
+                              left: baseLeft + dx,
+                              top: baseTop + dy,
+                              width: tileSize,
+                              height: tileSize,
+                              child: buildTile(val, idx),
+                            ),
+                          );
+
+                          // Wrap-around ghost tile entering from opposite edge!
+                          if (movingRow && dx != 0) {
+                            final wrapDx =
+                                dx > 0 ? dx - boardSide : dx + boardSide;
+                            tileWidgets.add(
+                              Positioned(
+                                left: baseLeft + wrapDx,
+                                top: baseTop,
+                                width: tileSize,
+                                height: tileSize,
+                                child: buildTile(val, idx),
+                              ),
+                            );
+                          } else if (movingCol && dy != 0) {
+                            final wrapDy =
+                                dy > 0 ? dy - boardSide : dy + boardSide;
+                            tileWidgets.add(
+                              Positioned(
+                                left: baseLeft,
+                                top: baseTop + wrapDy,
+                                width: tileSize,
+                                height: tileSize,
+                                child: buildTile(val, idx),
+                              ),
+                            );
+                          }
+                        }
+                      }
+
                       return GestureDetector(
                         onPanStart: (d) {
                           if (_game.isWon) return;
@@ -415,7 +502,9 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
                           _accum = 0;
                         },
                         onPanUpdate: (d) {
-                          if (_game.isWon || _dragRow == null || _dragCol == null) {
+                          if (_game.isWon ||
+                              _dragRow == null ||
+                              _dragCol == null) {
                             return;
                           }
                           if (_dragHorizontal == null) {
@@ -424,68 +513,40 @@ class _LoopoverScreenState extends State<LoopoverScreen> {
                                 d.delta.dx.abs() >= d.delta.dy.abs();
                           }
                           _accum += _dragHorizontal! ? d.delta.dx : d.delta.dy;
-                          final threshold = cellStep * 0.72;
-                          while (_accum.abs() >= threshold) {
+                          // Seamless wrap commit every full cellStep (zero jump!)
+                          while (_accum.abs() >= cellStep) {
                             final dir = _accum > 0 ? 1 : -1;
-                            _accum -= dir * threshold;
+                            _accum -= dir * cellStep;
                             if (_dragHorizontal!) {
                               _game.shiftRow(_dragRow!, dir);
                             } else {
                               _game.shiftCol(_dragCol!, dir);
                             }
                             HapticService.selection();
-                            setState(() {});
                           }
+                          setState(() {});
                         },
                         onPanEnd: (_) {
-                          _dragRow = null;
-                          _dragCol = null;
-                          _dragHorizontal = null;
-                          _accum = 0;
+                          if (_dragHorizontal != null &&
+                              _accum.abs() >= cellStep * 0.42) {
+                            final dir = _accum > 0 ? 1 : -1;
+                            if (_dragHorizontal!) {
+                              _game.shiftRow(_dragRow!, dir);
+                            } else {
+                              _game.shiftCol(_dragCol!, dir);
+                            }
+                            HapticService.selection();
+                          }
+                          setState(() {
+                            _dragRow = null;
+                            _dragCol = null;
+                            _dragHorizontal = null;
+                            _accum = 0;
+                          });
                           _checkWin();
                         },
-                        child: GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: n,
-                            crossAxisSpacing: 5,
-                            mainAxisSpacing: 5,
-                          ),
-                          itemCount: _game.tiles.length,
-                          itemBuilder: (context, idx) {
-                            final val = _game.tiles[idx];
-                            final homeRow = (val - 1) ~/ n;
-                            final rowTint =
-                                _rowColors[homeRow % _rowColors.length];
-                            final inPlace = val == idx + 1;
-                            return Container(
-                              decoration: BoxDecoration(
-                                color: rowTint.withValues(
-                                  alpha: inPlace ? 0.22 : 0.08,
-                                ),
-                                border: Border.all(
-                                  color: inPlace
-                                      ? rowTint
-                                      : cs.outlineVariant,
-                                  width: inPlace ? 1.5 : 1.0,
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '$val',
-                                style: TextStyle(
-                                  fontSize: n == 3 ? 28 : n == 4 ? 22 : 18,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: inPlace ? rowTint : cs.onSurface,
-                                ),
-                              ),
-                            );
-                          },
+                        child: ClipRect(
+                          child: Stack(children: tileWidgets),
                         ),
                       );
                     },

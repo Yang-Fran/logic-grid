@@ -360,6 +360,18 @@ class _SudokuScreenState extends State<SudokuScreen> {
           ),
           actions: [
             IconButton(
+              tooltip: '擦除当前格',
+              onPressed: _selected != null && g != null
+                  ? () {
+                      if (g.eraseCell(_selected!)) {
+                        HapticService.selection();
+                        setState(() {});
+                      }
+                    }
+                  : null,
+              icon: const Icon(Icons.backspace_outlined, size: 20),
+            ),
+            IconButton(
               tooltip: '清空标记',
               onPressed: g != null && g.hasPlayerMarks
                   ? () {
@@ -453,7 +465,7 @@ class _SudokuScreenState extends State<SudokuScreen> {
                       ),
               ),
             ),
-            // Numpad & controls
+            // 2x5 Swiss Numpad: Row 1 (1-5), Row 2 (6-9 + Note Mode Toggle)
             Container(
               decoration: BoxDecoration(
                 color: cs.surfaceContainerLowest,
@@ -462,82 +474,84 @@ class _SudokuScreenState extends State<SudokuScreen> {
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
-                          for (var d = 1; d <= 9; d++) ...[
+                          for (var d = 1; d <= 5; d++) ...[
                             Expanded(
                               child: _DigitKey(
                                 digit: d,
                                 done: g != null && g.countDigit(d) >= 9,
+                                noteMode: _noteMode,
                                 onTap: () => _onDigit(d),
                               ),
                             ),
-                            if (d < 9) const SizedBox(width: 4),
+                            if (d < 5) const SizedBox(width: 6),
                           ],
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Row(
                         children: [
+                          for (var d = 6; d <= 9; d++) ...[
+                            Expanded(
+                              child: _DigitKey(
+                                digit: d,
+                                done: g != null && g.countDigit(d) >= 9,
+                                noteMode: _noteMode,
+                                onTap: () => _onDigit(d),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
                           Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: _noteMode
-                                    ? cs.primary.withValues(alpha: 0.14)
-                                    : null,
+                            child: Material(
+                              color: _noteMode
+                                  ? cs.primary
+                                  : cs.surfaceContainerLow,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(3),
                                 side: BorderSide(
                                   color: _noteMode
                                       ? cs.primary
                                       : cs.outlineVariant,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(3),
+                                  width: _noteMode ? 1.5 : 1.0,
                                 ),
                               ),
-                              onPressed: () {
-                                HapticService.selection();
-                                setState(() => _noteMode = !_noteMode);
-                              },
-                              icon: Icon(
-                                Icons.edit_note_rounded,
-                                size: 18,
-                                color: _noteMode ? cs.primary : cs.onSurface,
-                              ),
-                              label: Text(
-                                _noteMode ? '笔记：开' : '笔记：关',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: _noteMode ? cs.primary : cs.onSurface,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(3),
+                                onTap: () {
+                                  HapticService.selection();
+                                  setState(() => _noteMode = !_noteMode);
+                                },
+                                child: SizedBox(
+                                  height: 46,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.edit_note_rounded,
+                                        size: 18,
+                                        color: _noteMode
+                                            ? cs.onPrimary
+                                            : cs.onSurface,
+                                      ),
+                                      Text(
+                                        _noteMode ? '笔记开' : '笔记',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: _noteMode
+                                              ? cs.onPrimary
+                                              : cs.onSurface,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: cs.outlineVariant),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              onPressed: _selected != null && g != null
-                                  ? () {
-                                      if (g.eraseCell(_selected!)) {
-                                        HapticService.selection();
-                                        setState(() {});
-                                      }
-                                    }
-                                  : null,
-                              icon: const Icon(Icons.backspace_outlined,
-                                  size: 17),
-                              label: const Text(
-                                '擦除',
-                                style: TextStyle(fontWeight: FontWeight.w700),
                               ),
                             ),
                           ),
@@ -629,15 +643,34 @@ class _SudokuScreenState extends State<SudokuScreen> {
                       physics: const NeverScrollableScrollPhysics(),
                       children: [
                         for (var n = 1; n <= 9; n++)
-                          Center(
-                            child: Text(
-                              g.notes[idx].contains(n) ? '$n' : '',
-                              style: TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w700,
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
+                          Builder(
+                            builder: (_) {
+                              final has = g.notes[idx].contains(n);
+                              if (!has) return const SizedBox.shrink();
+                              final matchNote = selVal != 0 && n == selVal;
+                              return Container(
+                                decoration: matchNote
+                                    ? BoxDecoration(
+                                        color:
+                                            cs.primary.withValues(alpha: 0.22),
+                                        borderRadius: BorderRadius.circular(2),
+                                      )
+                                    : null,
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '$n',
+                                  style: TextStyle(
+                                    fontSize: matchNote ? 9.5 : 8.5,
+                                    fontWeight: matchNote
+                                        ? FontWeight.w900
+                                        : FontWeight.w700,
+                                    color: matchNote
+                                        ? cs.primary
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                       ],
                     ),
@@ -651,11 +684,13 @@ class _DigitKey extends StatelessWidget {
   const _DigitKey({
     required this.digit,
     required this.done,
+    required this.noteMode,
     required this.onTap,
   });
 
   final int digit;
   final bool done;
+  final bool noteMode;
   final VoidCallback onTap;
 
   @override
@@ -665,23 +700,27 @@ class _DigitKey extends StatelessWidget {
       color: done ? cs.surfaceContainer : cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(3),
-        side: BorderSide(color: cs.outlineVariant),
+        side: BorderSide(
+          color: noteMode && !done
+              ? cs.primary.withValues(alpha: 0.45)
+              : cs.outlineVariant,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(3),
         onTap: onTap,
         child: SizedBox(
-          height: 44,
+          height: 46,
           child: Center(
             child: Text(
               '$digit',
               style: TextStyle(
-                fontSize: 18,
+                fontSize: noteMode ? 16 : 20,
                 fontWeight: FontWeight.w800,
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: done
                     ? cs.onSurfaceVariant.withValues(alpha: 0.35)
-                    : cs.onSurface,
+                    : (noteMode ? cs.primary : cs.onSurface),
               ),
             ),
           ),

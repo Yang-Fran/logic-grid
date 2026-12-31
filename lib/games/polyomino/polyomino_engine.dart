@@ -129,6 +129,24 @@ class PolyominoGameState {
     return true;
   }
 
+  bool placePieceAtExactAnchor(PolyominoPiece piece, int anchorR, int anchorC) {
+    if (isWon || !canPlace(piece, anchorR, anchorC)) return false;
+    removePiece(piece.id);
+    for (final cell in piece.cells) {
+      board[(anchorR + cell.$1) * cols + (anchorC + cell.$2)] = piece.id;
+    }
+    placedIds.add(piece.id);
+    selectedPieceId = null;
+    for (final p in pieces) {
+      if (!placedIds.contains(p.id)) {
+        selectedPieceId = p.id;
+        break;
+      }
+    }
+    _checkWin();
+    return true;
+  }
+
   bool placeSelectedAt(int tapR, int tapC) {
     final piece = selectedPiece;
     if (isWon || piece == null) return false;

@@ -254,6 +254,13 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
   int _elapsed = 0;
   bool _winRecorded = false;
 
+  // Live drag-and-drop preview state
+  final GlobalKey _boardKey = GlobalKey();
+  int? _draggingPieceId;
+  int? _previewAnchorR;
+  int? _previewAnchorC;
+  bool _previewValid = false;
+
   @override
   void initState() {
     super.initState();
@@ -277,6 +284,87 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
     super.dispose();
   }
 
+  Future<void> _checkWin() async {
+    if (!_game.isWon || _winRecorded) return;
+    _winRecorded = true;
+    _clock?.cancel();
+    HapticService.medium();
+    final outcome = await StorageService.instance.recordWin(
+      widget.config.recordKey,
+      _elapsed,
+    );
+    final tier = widget.config.rows >= 6 ? 3 : widget.config.rows >= 5 ? 2 : 1;
+    final earned = CurrencyService.rewardForPuzzle(
+      tier: tier,
+      isNewBest: outcome.isNewBest,
+    );
+    await CurrencyService.instance.award(earned);
+    if (!mounted) return;
+    await showVictoryDialog(
+      context,
+      gameTitle: '拼块密铺',
+      difficultyLabel: widget.config.displayBadge,
+      elapsedSeconds: _elapsed,
+      outcome: outcome,
+      coinsEarned: earned,
+      onNewGame: _startNew,
+    );
+  }
+
+  void _clearDragPreview() {
+    if (_draggingPieceId != null || _previewAnchorR != null) {
+      setState(() {
+        _draggingPieceId = null;
+        _previewAnchorR = null;
+        _previewAnchorC = null;
+        _previewValid = false;
+      });
+    }
+  }
+
+  void _updateDragPreview(int pieceId, Offset globalPos) {
+    final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final local = box.globalToLocal(globalPos);
+    final cellW = box.size.width / _game.cols;
+    final cellH = box.size.height / _game.rows;
+    final piece = _game.pieces.firstWhere((p) => p.id == pieceId);
+
+    // Lift preview slightly above thumb so the player always sees the landing cells!
+    final liftedY = local.dy - cellH * 1.05;
+    final centerC = local.dx / cellW;
+    final centerR = liftedY / cellH;
+    final anchorC = (centerC - piece.width / 2).round();
+    final anchorR = (centerR - piece.height / 2).round();
+
+    final overBoard = local.dx >= -cellW &&
+        local.dx <= box.size.width + cellW &&
+        liftedY >= -cellH &&
+        liftedY <= box.size.height + cellH;
+
+    if (!overBoard) {
+      if (_previewAnchorR != null) {
+        setState(() {
+          _previewAnchorR = null;
+          _previewAnchorC = null;
+          _previewValid = false;
+        });
+      }
+      return;
+    }
+
+    if (_draggingPieceId != pieceId ||
+        _previewAnchorR != anchorR ||
+        _previewAnchorC != anchorC) {
+      setState(() {
+        _draggingPieceId = pieceId;
+        _previewAnchorR = anchorR;
+        _previewAnchorC = anchorC;
+        _previewValid = _game.canPlace(piece, anchorR, anchorC);
+      });
+    }
+  }
+
   Future<void> _onBoardTap(int r, int c) async {
     if (_game.isWon) return;
     final val = _game.board[r * _game.cols + c];
@@ -294,31 +382,7 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
     if (_game.placeSelectedAt(r, c)) {
       HapticService.light();
       setState(() {});
-      if (_game.isWon && !_winRecorded) {
-        _winRecorded = true;
-        _clock?.cancel();
-        HapticService.medium();
-        final outcome = await StorageService.instance.recordWin(
-          widget.config.recordKey,
-          _elapsed,
-        );
-        final tier = widget.config.rows >= 6 ? 3 : widget.config.rows >= 5 ? 2 : 1;
-        final earned = CurrencyService.rewardForPuzzle(
-          tier: tier,
-          isNewBest: outcome.isNewBest,
-        );
-        await CurrencyService.instance.award(earned);
-        if (!mounted) return;
-        await showVictoryDialog(
-          context,
-          gameTitle: '拼块密铺',
-          difficultyLabel: widget.config.displayBadge,
-          elapsedSeconds: _elapsed,
-          outcome: outcome,
-          coinsEarned: earned,
-          onNewGame: _startNew,
-        );
-      }
+      await _checkWin();
     } else {
       HapticService.heavy();
     }
@@ -328,7 +392,17 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bc = BoardColors.of(context);
-    final sel = _game.selectedPiece;
+
+    // Precompute preview cell set for O(1) lookup while dragging
+    final previewCells = <(int, int)>{};
+    if (_draggingPieceId != null &&
+        _previewAnchorR != null &&
+        _previewAnchorC != null) {
+      final dp = _game.pieces.firstWhere((p) => p.id == _draggingPieceId);
+      for (final (dr, dc) in dp.cells) {
+        previewCells.add((_previewAnchorR! + dr, _previewAnchorC! + dc));
+      }
+    }
 
     return PopScope(
       canPop: !_game.hasAnyPlaced || _game.isWon,
@@ -413,38 +487,71 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
               ),
             ),
 
-            // Board
+            // Board with DragTarget + live snapped ghost preview
             Expanded(
               child: Container(
                 color: bc.boardBackground,
                 alignment: Alignment.center,
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(16),
                 child: AspectRatio(
                   aspectRatio: _game.cols / _game.rows,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerLowest,
-                      border: Border.all(color: cs.onSurface, width: 1.6),
-                    ),
-                    child: Column(
-                      children: [
-                        for (var r = 0; r < _game.rows; r++)
-                          Expanded(
-                            child: Row(
-                              children: [
-                                for (var c = 0; c < _game.cols; c++)
-                                  Expanded(child: _buildBoardCell(context, r, c)),
-                              ],
+                  child: DragTarget<int>(
+                    onWillAcceptWithDetails: (_) => true,
+                    onMove: (details) =>
+                        _updateDragPreview(details.data, details.offset),
+                    onLeave: (_) => _clearDragPreview(),
+                    onAcceptWithDetails: (details) async {
+                      _updateDragPreview(details.data, details.offset);
+                      final piece = _game.pieces
+                          .firstWhere((p) => p.id == details.data);
+                      final ar = _previewAnchorR;
+                      final ac = _previewAnchorC;
+                      final placed = ar != null &&
+                          ac != null &&
+                          _game.placePieceAtExactAnchor(piece, ar, ac);
+                      _clearDragPreview();
+                      if (placed) {
+                        HapticService.light();
+                        setState(() {});
+                        await _checkWin();
+                      } else {
+                        HapticService.heavy();
+                      }
+                    },
+                    builder: (context, _, _) => Container(
+                      key: _boardKey,
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLowest,
+                        border: Border.all(color: cs.onSurface, width: 1.6),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var r = 0; r < _game.rows; r++)
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  for (var c = 0; c < _game.cols; c++)
+                                    Expanded(
+                                      child: _buildBoardCell(
+                                        context,
+                                        r,
+                                        c,
+                                        previewCells.contains((r, c)),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
 
-            // Piece tray + Rotate/Flip controls
+            // 2-row non-scrolling Piece Tray:
+            // Drag to board | Single tap = rotate 90° | Double tap = mirror flip
             Container(
               decoration: BoxDecoration(
                 color: cs.surfaceContainerLowest,
@@ -453,106 +560,26 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
-                        height: 82,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _game.pieces.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, i) {
-                            final p = _game.pieces[i];
-                            final placed = _game.placedIds.contains(p.id);
-                            final selected = _game.selectedPieceId == p.id;
-                            final col = _palette[p.id % _palette.length];
-                            return GestureDetector(
-                              onTap: () {
-                                HapticService.selection();
-                                setState(() {
-                                  if (placed) _game.removePiece(p.id);
-                                  _game.selectedPieceId = p.id;
-                                });
-                              },
-                              child: Container(
-                                width: 78,
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? col.withValues(alpha: 0.14)
-                                      : cs.surfaceContainerLow,
-                                  border: Border.all(
-                                    color: selected ? col : cs.outlineVariant,
-                                    width: selected ? 1.8 : 1.0,
-                                  ),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                                child: Opacity(
-                                  opacity: placed ? 0.3 : 1.0,
-                                  child: Center(
-                                    child: CustomPaint(
-                                      size: const Size(56, 56),
-                                      painter: _PiecePreviewPainter(
-                                        piece: p,
-                                        color: col,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
+                      Text(
+                        '拖动放入棋盘 · 单击旋转 90° · 双击镜像翻转',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
                         children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: cs.outlineVariant),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              onPressed: sel != null
-                                  ? () {
-                                      HapticService.selection();
-                                      setState(() => sel.rotateCW());
-                                    }
-                                  : null,
-                              icon: const Icon(Icons.rotate_right_rounded,
-                                  size: 18),
-                              label: const Text(
-                                '旋转 90°',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: cs.outlineVariant),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              onPressed: sel != null
-                                  ? () {
-                                      HapticService.selection();
-                                      setState(() => sel.flipH());
-                                    }
-                                  : null,
-                              icon: const Icon(Icons.flip_rounded, size: 18),
-                              label: const Text(
-                                '镜像翻转',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ),
+                          for (final p in _game.pieces)
+                            _buildTrayPiece(context, p),
                         ],
                       ),
                     ],
@@ -566,24 +593,125 @@ class _PolyominoScreenState extends State<PolyominoScreen> {
     );
   }
 
-  Widget _buildBoardCell(BuildContext context, int r, int c) {
+  Widget _buildTrayPiece(BuildContext context, PolyominoPiece p) {
+    final cs = Theme.of(context).colorScheme;
+    final placed = _game.placedIds.contains(p.id);
+    final selected = _game.selectedPieceId == p.id;
+    final col = _palette[p.id % _palette.length];
+
+    final card = Container(
+      width: 68,
+      height: 68,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: selected
+            ? col.withValues(alpha: 0.14)
+            : cs.surfaceContainerLow,
+        border: Border.all(
+          color: selected ? col : cs.outlineVariant,
+          width: selected ? 1.8 : 1.0,
+        ),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Opacity(
+        opacity: placed ? 0.25 : 1.0,
+        child: Center(
+          child: CustomPaint(
+            size: const Size(52, 52),
+            painter: _PiecePreviewPainter(piece: p, color: col),
+          ),
+        ),
+      ),
+    );
+
+    return GestureDetector(
+      onTap: () {
+        HapticService.selection();
+        setState(() {
+          if (placed) _game.removePiece(p.id);
+          _game.selectedPieceId = p.id;
+          p.rotateCW();
+        });
+      },
+      onDoubleTap: () {
+        HapticService.medium();
+        setState(() {
+          if (placed) _game.removePiece(p.id);
+          _game.selectedPieceId = p.id;
+          p.flipH();
+        });
+      },
+      child: Draggable<int>(
+        data: p.id,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: () {
+          HapticService.selection();
+          setState(() {
+            if (placed) _game.removePiece(p.id);
+            _game.selectedPieceId = p.id;
+            _draggingPieceId = p.id;
+          });
+        },
+        onDragEnd: (_) => _clearDragPreview(),
+        onDraggableCanceled: (_, _) => _clearDragPreview(),
+        feedback: Transform.translate(
+          offset: const Offset(-44, -88),
+          child: Material(
+            color: Colors.transparent,
+            child: Opacity(
+              opacity: 0.85,
+              child: CustomPaint(
+                size: const Size(88, 88),
+                painter: _PiecePreviewPainter(piece: p, color: col),
+              ),
+            ),
+          ),
+        ),
+        childWhenDragging: Opacity(opacity: 0.2, child: card),
+        child: card,
+      ),
+    );
+  }
+
+  Widget _buildBoardCell(
+    BuildContext context,
+    int r,
+    int c,
+    bool isPreviewCell,
+  ) {
     final cs = Theme.of(context).colorScheme;
     final val = _game.board[r * _game.cols + c];
     final isBlocked = val == -2;
-    final color = val >= 0
-        ? _palette[val % _palette.length]
-        : (isBlocked ? cs.surfaceContainerHigh : cs.surfaceContainerLowest);
+
+    Color bg;
+    if (isPreviewCell) {
+      final dragCol = _draggingPieceId != null
+          ? _palette[_draggingPieceId! % _palette.length]
+          : cs.primary;
+      bg = _previewValid
+          ? dragCol.withValues(alpha: 0.45)
+          : cs.error.withValues(alpha: 0.35);
+    } else if (val >= 0) {
+      bg = _palette[val % _palette.length].withValues(alpha: 0.85);
+    } else if (isBlocked) {
+      bg = cs.surfaceContainerHigh;
+    } else {
+      bg = cs.surfaceContainerLowest;
+    }
 
     return GestureDetector(
       onTap: () => _onBoardTap(r, c),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 90),
         decoration: BoxDecoration(
-          color: val >= 0 ? color.withValues(alpha: 0.85) : color,
+          color: bg,
           border: Border.all(
-            color: val >= 0
-                ? Colors.white.withValues(alpha: 0.35)
-                : cs.outlineVariant,
-            width: 0.8,
+            color: isPreviewCell
+                ? (_previewValid ? cs.primary : cs.error)
+                : (val >= 0
+                    ? Colors.white.withValues(alpha: 0.35)
+                    : cs.outlineVariant),
+            width: isPreviewCell ? 1.5 : 0.8,
           ),
         ),
         alignment: Alignment.center,
