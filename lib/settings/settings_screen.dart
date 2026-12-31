@@ -119,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-              _SectionTitle('APPEARANCE // 外观主题'),
+              _SectionTitle('外观主题'),
               const SizedBox(height: 8),
               _SwissBox(
                 child: Padding(
@@ -177,7 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 20),
-              _SectionTitle('INTERACTION // 触感与默认交互'),
+              _SectionTitle('触感与交互'),
               const SizedBox(height: 8),
               _SwissBox(
                 child: Column(
@@ -211,7 +211,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 20),
-              _SectionTitle('DATA // 灵感点与数据管理'),
+              _SectionTitle('灵感点与数据管理'),
               const SizedBox(height: 8),
               _SwissBox(
                 child: Column(
@@ -291,7 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 24),
               Center(
                 child: Text(
-                  'LOGIC GRID // 谜题集 · SWISS MINIMAL EDITION',
+                  '谜题集 · Logic Grid',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,

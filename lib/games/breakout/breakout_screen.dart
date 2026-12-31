@@ -124,11 +124,10 @@ class _BreakoutScreenState extends State<BreakoutScreen>
               Row(
                 children: [
                   Text(
-                    'RUN OVER // ${widget.config.label}',
+                    '本局结束 · ${widget.config.label}',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
                       color: cs.primary,
                     ),
                   ),
@@ -144,9 +143,9 @@ class _BreakoutScreenState extends State<BreakoutScreen>
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: Text(
-                        'NEW HIGH',
+                        '新纪录',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                           color: cs.onPrimary,
                         ),
@@ -331,7 +330,36 @@ class _BreakoutScreenState extends State<BreakoutScreen>
     final record =
         StorageService.instance.getArcadeRecord(widget.config.recordKey);
 
-    return Scaffold(
+    return PopScope(
+      canPop: _engine.score == 0 || _recordedRun,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        _engine.isPaused = true;
+        setState(() {});
+        final choice = await showScoreExitDialog(
+          context,
+          title: '退出打砖块',
+          scoreText: '${_engine.score} 分 · 第 ${_engine.stage} 关',
+        );
+        if (!mounted || choice == null) return;
+        if (choice == 'settle' && !_recordedRun) {
+          _recordedRun = true;
+          final res = await StorageService.instance.recordArcadeRun(
+            widget.config.recordKey,
+            score: _engine.score,
+            stageReached: _engine.stage,
+            maxCombo: _engine.maxCombo,
+            bricksDestroyed: _engine.bricksDestroyed,
+          );
+          final earned = CurrencyService.rewardForArcade(
+            score: _engine.score,
+            isNewHigh: res.isNewHigh,
+          );
+          await CurrencyService.instance.award(earned);
+        }
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -589,6 +617,7 @@ class _BreakoutScreenState extends State<BreakoutScreen>
             ),
           ),
         ],
+      ),
       ),
     );
   }

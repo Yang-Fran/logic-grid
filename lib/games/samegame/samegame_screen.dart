@@ -111,9 +111,9 @@ class _SameGameScreenState extends State<SameGameScreen> {
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: Text(
-                        'NEW HIGH',
+                        '新纪录',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                           color: cs.onPrimary,
                         ),
@@ -274,7 +274,34 @@ class _SameGameScreenState extends State<SameGameScreen> {
         StorageService.instance.getArcadeRecord(widget.config.recordKey);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
+    return PopScope(
+      canPop: _engine.score == 0 || _recordedRun,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final choice = await showScoreExitDialog(
+          context,
+          title: '退出同色消除',
+          scoreText: '${_engine.score} 分',
+        );
+        if (!mounted || choice == null) return;
+        if (choice == 'settle' && !_recordedRun) {
+          _recordedRun = true;
+          final res = await StorageService.instance.recordArcadeRun(
+            widget.config.recordKey,
+            score: _engine.score,
+            stageReached: _engine.maxBlast,
+            maxCombo: _engine.maxBlast,
+            bricksDestroyed: _engine.totalBlasted,
+          );
+          final earned = CurrencyService.rewardForArcade(
+            score: _engine.score,
+            isNewHigh: res.isNewHigh,
+          );
+          await CurrencyService.instance.award(earned);
+        }
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -425,6 +452,7 @@ class _SameGameScreenState extends State<SameGameScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

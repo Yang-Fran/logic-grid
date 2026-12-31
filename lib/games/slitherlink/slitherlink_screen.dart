@@ -76,7 +76,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   void _persistGame() {
     final game = _game;
     if (game == null) return;
-    if (!game.isWon) {
+    if (!game.isWon && !_winRecorded && game.hasAnyMarks) {
       StorageService.instance.writeSave(_saveKey, {
         'config': _config.toJson(),
         'game': game.toJson(),

@@ -95,11 +95,10 @@ class _SnakeScreenState extends State<SnakeScreen> {
               Row(
                 children: [
                   Text(
-                    _engine.isWon ? 'PERFECT' : '游戏结束',
+                    _engine.isWon ? '全盘通关' : '游戏结束',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
                       color: cs.primary,
                     ),
                   ),
@@ -115,9 +114,9 @@ class _SnakeScreenState extends State<SnakeScreen> {
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: Text(
-                        'NEW HIGH',
+                        '新纪录',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                           color: cs.onPrimary,
                         ),
@@ -283,7 +282,36 @@ class _SnakeScreenState extends State<SnakeScreen> {
     final record =
         StorageService.instance.getArcadeRecord(widget.config.recordKey);
 
-    return Scaffold(
+    return PopScope(
+      canPop: _engine.score == 0 || _recordedRun,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        _engine.isPaused = true;
+        setState(() {});
+        final choice = await showScoreExitDialog(
+          context,
+          title: '退出贪吃蛇',
+          scoreText: '${_engine.score} 分',
+        );
+        if (!mounted || choice == null) return;
+        if (choice == 'settle' && !_recordedRun) {
+          _recordedRun = true;
+          final res = await StorageService.instance.recordArcadeRun(
+            widget.config.recordKey,
+            score: _engine.score,
+            stageReached: _engine.length,
+            maxCombo: _engine.applesEaten,
+            bricksDestroyed: _engine.applesEaten,
+          );
+          final earned = CurrencyService.rewardForArcade(
+            score: _engine.score * 5,
+            isNewHigh: res.isNewHigh,
+          );
+          await CurrencyService.instance.award(earned);
+        }
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -447,6 +475,7 @@ class _SnakeScreenState extends State<SnakeScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

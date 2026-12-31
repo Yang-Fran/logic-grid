@@ -28,7 +28,7 @@
 | 10 | **打砖块 (Breakout)** | 街机反应 | 🚧 待打磨 | 大砖闯关、24×18 微粒矩阵、无尽波次、道具图标/字母切换、全域滑控与削球伪物理 |
 | 11 | **贪吃蛇 (Snake)** | 街机反应 | 🚧 待打磨 | 经典边界、穿墙循环、3 档速度、全域轻扫 + 双槽转向缓冲 |
 
-完整预期游戏总集与开发路线见：[docs/GAME_CATALOG.md](docs/GAME_CATALOG.md)。
+完整预期游戏总集与开发路线见：[docs/GAME_CATALOG.md](docs/GAME_CATALOG.md)，轻量 UI 与交互规范见：[docs/UI_SPEC.md](docs/UI_SPEC.md)。
 
 ---
 

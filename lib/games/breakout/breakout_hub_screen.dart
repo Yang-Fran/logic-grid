@@ -168,7 +168,7 @@ class _BreakoutHubScreenState extends State<BreakoutHubScreen> {
 
           const SizedBox(height: 18),
           Text(
-            'MODES // 选择节奏',
+            '选择模式',
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w800,

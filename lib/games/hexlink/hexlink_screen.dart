@@ -273,7 +273,40 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
     final isPair = widget.config.variant == HexLinkVariant.pairLink;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
+    return PopScope(
+      canPop: isPair
+          ? (_engine.clearedCount == 0 || _engine.isWon)
+          : (_engine.score == 0 || _engine.isGameOver || _engine.isWon),
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (isPair) {
+          final leave = await showExitConfirmDialog(context);
+          if (leave && context.mounted) Navigator.of(context).pop();
+        } else {
+          final choice = await showScoreExitDialog(
+            context,
+            title: '退出六角连消',
+            scoreText: '${_engine.score} 分',
+          );
+          if (!mounted || choice == null) return;
+          if (choice == 'settle') {
+            final res = await StorageService.instance.recordArcadeRun(
+              widget.config.recordKey,
+              score: _engine.score,
+              stageReached: _engine.clearedCount,
+              maxCombo: _engine.clearedCount,
+              bricksDestroyed: _engine.clearedCount,
+            );
+            final earned = CurrencyService.rewardForArcade(
+              score: _engine.score,
+              isNewHigh: res.isNewHigh,
+            );
+            await CurrencyService.instance.award(earned);
+          }
+          if (context.mounted) Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -400,6 +433,7 @@ class _HexLinkScreenState extends State<HexLinkScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

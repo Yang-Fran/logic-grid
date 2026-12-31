@@ -235,7 +235,14 @@ class _TileLinkScreenState extends State<TileLinkScreen> {
     final isTimed = widget.config.variant == TileLinkVariant.timed;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
+    return PopScope(
+      canPop: _elapsedSeconds < 2 || _engine.isWon,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await showExitConfirmDialog(context);
+        if (leave && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -351,6 +358,7 @@ class _TileLinkScreenState extends State<TileLinkScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

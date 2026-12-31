@@ -28,6 +28,7 @@ class _UntangleScreenState extends State<UntangleScreen> {
   late UntangleGameState _game;
   Timer? _clockTimer;
   int _elapsedSeconds = 0;
+  bool _winRecorded = false;
 
   @override
   void initState() {
@@ -55,7 +56,7 @@ class _UntangleScreenState extends State<UntangleScreen> {
   }
 
   void _persistGame() {
-    if (!_game.isWon) {
+    if (!_game.isWon && !_winRecorded) {
       StorageService.instance.writeSave(_saveKey, {
         'config': _config.toJson(),
         'game': _game.toJson(),
@@ -80,6 +81,7 @@ class _UntangleScreenState extends State<UntangleScreen> {
       _config = config;
       _game = generateUntanglePuzzle(config);
       _elapsedSeconds = 0;
+      _winRecorded = false;
     });
     _startClock();
     _persistGame();
@@ -123,6 +125,8 @@ class _UntangleScreenState extends State<UntangleScreen> {
     if (!wasWon && _game.isWon) {
       HapticService.medium();
       _clockTimer?.cancel();
+      if (_winRecorded) return;
+      _winRecorded = true;
       final outcome = await StorageService.instance.recordWin(
         _config.recordKey,
         _elapsedSeconds,

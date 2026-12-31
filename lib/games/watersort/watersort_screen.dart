@@ -179,7 +179,14 @@ class _WaterSortScreenState extends State<WaterSortScreen> {
       );
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: _game.moves == 0 || _game.isWon,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await showExitConfirmDialog(context);
+        if (leave && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(
@@ -275,6 +282,7 @@ class _WaterSortScreenState extends State<WaterSortScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

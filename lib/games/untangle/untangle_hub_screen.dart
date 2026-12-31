@@ -38,12 +38,11 @@ class _UntangleHubScreenState extends State<UntangleHubScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'CUSTOM // 自定义解线结',
+                  '自定义解线结',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                    color: cs.primary,
+                    color: cs.onSurface,
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -216,11 +215,10 @@ class _UntangleHubScreenState extends State<UntangleHubScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      'RESUME',
+                      '继续',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
                         color: cs.onPrimary,
                       ),
                     ),
@@ -231,11 +229,10 @@ class _UntangleHubScreenState extends State<UntangleHubScreen> {
           ],
           const SizedBox(height: 18),
           Text(
-            'SPECIFICATIONS // 选择节点规模',
+            '选择节点规模',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
               color: cs.onSurfaceVariant,
             ),
           ),
