@@ -57,8 +57,7 @@ lib/
 │   ├── zoomable_board.dart    # 双指缩放平移 + 原始单指指针路由画布
 │   ├── game_modals.dart       # 统一 '?' 玩法/算法说明页 & 结算弹窗
 │   ├── game_hub_scaffold.dart # 统一中枢页骨架（战绩面板 / 规格列表 / 帮助入口）
-│   ├── rating_widgets.dart    # 排位分展示组件
-│   ├── timeline_dock.dart     # 深度推演类游戏的时间轴 Dock
+│   ├── rating_widgets.dart    # 排位分展示组件（Hub 接入待排位分稳定后进行）
 │   └── game_icons.dart        # 定制瑞士矢量 Logo 与游戏徽章
 ├── home/home_screen.dart      # Level 1 分类大厅与置顶收藏
 ├── settings/settings_screen.dart
@@ -77,8 +76,7 @@ scripts/
 ├── probe_chain_trace.dart     # 链式求解器验证与链结构扫描
 ├── probe_effort_volume.dart   # 推理长度 / 操作量探针
 ├── probe_lookahead_cost.dart  # L3 反证人力可行性探针
-├── probe_density_threshold.dart # 黑块密度阈值 vs 行长
-└── probe_line_gain.dart       # 单行信息收益独立枚举验证
+├── probe_density_threshold.dart # 黑块密度阈值 vs 行长（含单行收益独立枚举）
 ```
 
 ## 本地运行与构建

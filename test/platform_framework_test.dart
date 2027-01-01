@@ -5,8 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:puzzle_collection/services/checkpoint_bookmarks.dart';
 import 'package:puzzle_collection/services/rating_service.dart';
 import 'package:puzzle_collection/widgets/rating_widgets.dart';
-import 'package:puzzle_collection/widgets/timeline_dock.dart';
-import 'package:puzzle_collection/widgets/timeline_history.dart';
 
 void main() {
   group('RatingService & thin achievements', () {
@@ -116,58 +114,6 @@ void main() {
     });
   });
 
-  group('TimelineHistory DFS checkpoints', () {
-    test('supports undo, redo, nested checkpoints, and revert', () {
-      final h = TimelineHistory<int>(0);
-      expect(h.canUndo, isFalse);
-      expect(h.canRedo, isFalse);
-      expect(h.canRevertToCheckpoint, isFalse);
-
-      h.push(1);
-      h.push(2);
-      expect(h.toggleCheckpoint(), isTrue); // mark at index 2 (value 2)
-      expect(h.isCurrentMarked, isTrue);
-      expect(h.checkpointCount, 1);
-
-      h.push(3);
-      h.push(4);
-      expect(h.toggleCheckpoint(), isTrue); // nested mark at index 4 (value 4)
-      h.push(5);
-      h.push(6);
-      expect(h.checkpointCount, 2);
-      expect(h.canRevertToCheckpoint, isTrue);
-
-      // Jump back to nested checkpoint (4)
-      expect(h.revertToCheckpoint(), 4);
-      expect(h.current, 4);
-      expect(h.canRedo, isTrue); // redo tail preserved
-
-      // Jump back again to outer checkpoint (2)
-      expect(h.revertToCheckpoint(), 2);
-      expect(h.current, 2);
-      expect(h.canRevertToCheckpoint, isFalse);
-
-      // Branching from 2 prunes invalidated future checkpoint (4)
-      h.push(20);
-      expect(h.checkpointCount, 1);
-      expect(h.checkpointIndices, [2]);
-      expect(h.canRedo, isFalse);
-      expect(h.revertToCheckpoint(), 2);
-    });
-
-    test('shifts checkpoints cleanly when maxLength trims oldest states', () {
-      final h = TimelineHistory<int>(0, maxLength: 4);
-      h.push(1);
-      h.push(2);
-      h.toggleCheckpoint(); // at index 2 (value 2)
-      h.push(3);
-      h.push(4); // trims 0; state 2 moves to index 1
-      expect(h.length, 4);
-      expect(h.checkpointIndices, [1]);
-      expect(h.revertToCheckpoint(), 2);
-    });
-  });
-
   group('CheckpointBookmarks', () {
     test('toggles, finds nearest earlier depth, and prunes branches', () {
       final b = CheckpointBookmarks();
@@ -211,35 +157,20 @@ void main() {
   });
 
   group('Framework widgets smoke test', () {
-    testWidgets('HubRatingSummaryBar and TimelineDock render cleanly',
-        (tester) async {
+    testWidgets('HubRatingSummaryBar renders cleanly', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await RatingService.instance.init();
 
-      var undoTapped = false;
-      var markTapped = false;
-
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: Scaffold(
-            body: const Padding(
+            body: Padding(
               padding: EdgeInsets.all(16),
               child: HubRatingSummaryBar(
                 gameId: 'nonogram',
                 gameTitle: '数织',
                 totalGames: 12,
               ),
-            ),
-            bottomNavigationBar: TimelineDock(
-              canUndo: true,
-              canRedo: false,
-              isCurrentMarked: false,
-              checkpointCount: 0,
-              canRevertToCheckpoint: false,
-              onUndo: () => undoTapped = true,
-              onRedo: () {},
-              onToggleCheckpoint: () => markTapped = true,
-              onRevertToCheckpoint: () {},
             ),
           ),
         ),
@@ -248,13 +179,6 @@ void main() {
       expect(find.text('累计对局'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       expect(find.text('未定级'), findsOneWidget);
-      expect(find.text('撤销'), findsOneWidget);
-      expect(find.text('打点'), findsOneWidget);
-
-      await tester.tap(find.text('撤销'));
-      await tester.tap(find.text('打点'));
-      expect(undoTapped, isTrue);
-      expect(markTapped, isTrue);
     });
   });
 }
