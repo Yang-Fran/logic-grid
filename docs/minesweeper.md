@@ -41,6 +41,14 @@
 
 > 求解器同步记录整盘通关所需达到的最高推理层级 `maxLogicTier`，并在后台 `Isolate` 运行，保证 UI 线程恒定高刷。
 
+### 难度评级（`analyzeMinesweeperDifficulty`）
+
+**引擎内原有的 `score` 是生成器挑题用的内部值，不是玩家难度，不可用于评级。** 评级由 `analyzeMinesweeperDifficulty()` 独立产出：从预翻开状态重跑 4 层求解器，统计 L2/L3/L4 步数，并合成规模、锚点稀缺度与雷密。
+
+原始分范围 `148–919`，经 `minesweeperRatingCalibration` 分位数标定映射到统一 Elo 量纲（`toPuzzleRating()`）。**UI 只展示统一档位，原始分不外露。**
+
+**⚠️ 烧脑档内部存在倒挂**：标定实测 `brain_small`（9×9/26 雷，中位 1503）比 `brain_medium`（1248）、`brain_portrait`（1212）更难，与「规格越大越难」相反。小盘雷密最高（≈32%），冗余数字格反而最难填满。尚未修复，详见 [docs/DIFFICULTY.md](DIFFICULTY.md) §7.2。
+
 ---
 
 ## 4. 三模式生成策略

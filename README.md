@@ -35,7 +35,7 @@
 | 17 | **环面滑块 (Loopover)** | 消除益智 | 🆕 基础版 | 3×3–5×5 无空格像素级跟手循环平移 + 对边环绕幽灵块 |
 | 18 | **舒尔特方格 (Schulte)** | 街机反应 | 🆕 基础版 | 3×3–6×6 专注力速点、0.01s 精确计时与失误反馈 |
 
-完整预期游戏总集与开发路线见：[docs/GAME_CATALOG.md](docs/GAME_CATALOG.md)，轻量 UI 与交互规范见：[docs/UI_SPEC.md](docs/UI_SPEC.md)。
+完整预期游戏总集与开发路线见：[docs/GAME_CATALOG.md](docs/GAME_CATALOG.md)，轻量 UI 与交互规范见：[docs/UI_SPEC.md](docs/UI_SPEC.md)，难度评价与标定方法论见：[docs/DIFFICULTY.md](docs/DIFFICULTY.md)。
 
 ---
 
@@ -48,10 +48,17 @@ lib/
 ├── services/
 │   ├── storage_service.dart   # 主题、偏好、残局存档、PB 与街机战绩持久化
 │   ├── currency_service.dart  # 离线灵感点 (◆) 余额与收支服务
+│   ├── rating_service.dart    # 单游戏 Elo 排位分与成就（影子模式下不落盘）
+│   ├── puzzle_rating.dart     # 跨游戏统一难度协议与分位数标定曲线
+│   ├── checkpoint_bookmarks.dart  # DFS 试探书签叠加层（不改动引擎 undo/redo）
+│   ├── calibration_service.dart   # 难度标定体感采集（开发期，不对玩家开放）
 │   └── haptic_service.dart    # 全局触感震动封装
 ├── widgets/
 │   ├── zoomable_board.dart    # 双指缩放平移 + 原始单指指针路由画布
 │   ├── game_modals.dart       # 统一 '?' 玩法/算法说明页 & 结算弹窗
+│   ├── game_hub_scaffold.dart # 统一中枢页骨架（战绩面板 / 规格列表 / 帮助入口）
+│   ├── rating_widgets.dart    # 排位分展示组件
+│   ├── timeline_dock.dart     # 深度推演类游戏的时间轴 Dock
 │   └── game_icons.dart        # 定制瑞士矢量 Logo 与游戏徽章
 ├── home/home_screen.dart      # Level 1 分类大厅与置顶收藏
 ├── settings/settings_screen.dart
@@ -61,6 +68,17 @@ lib/
     ├── untangle/     samegame/  tilelink/     watersort/
     ├── hexlink/      fifteen/   loopover/     schulte/
     └── breakout/     snake/
+
+scripts/
+├── deploy_phone.ps1           # 一键构建 arm64 Release 并推送手机
+├── sync_github.ps1            # analyze + test 后提交并推送
+├── calibrate_rating.dart      # 分位数标定：原始分 → 统一 Elo 量纲
+├── fit_difficulty_weights.dart # 体感标注 → 难度权重拟合（含验证集）
+├── probe_chain_trace.dart     # 链式求解器验证与链结构扫描
+├── probe_effort_volume.dart   # 推理长度 / 操作量探针
+├── probe_lookahead_cost.dart  # L3 反证人力可行性探针
+├── probe_density_threshold.dart # 黑块密度阈值 vs 行长
+└── probe_line_gain.dart       # 单行信息收益独立枚举验证
 ```
 
 ## 本地运行与构建
@@ -69,6 +87,8 @@ lib/
 flutter pub get
 flutter analyze
 flutter test
-# 精简 ARM64 Release 安装包（约 17.6 MB）
+# 精简 ARM64 Release 安装包（约 18 MB）
 flutter build apk --release --target-platform android-arm64
+# 或一键构建并推送手机（需先连接设备）
+powershell -File scripts/deploy_phone.ps1
 ```
