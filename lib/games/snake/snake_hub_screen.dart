@@ -3,6 +3,7 @@ import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'snake_engine.dart';
+import 'snake_guide.dart';
 import 'snake_screen.dart';
 
 class SnakeHubScreen extends StatefulWidget {
@@ -41,6 +42,16 @@ class _SnakeHubScreenState extends State<SnakeHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('贪吃蛇'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              showSnakeGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),

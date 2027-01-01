@@ -3,6 +3,7 @@ import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'tilelink_engine.dart';
+import 'tilelink_guide.dart';
 import 'tilelink_screen.dart';
 
 class TileLinkHubScreen extends StatefulWidget {
@@ -39,6 +40,16 @@ class _TileLinkHubScreenState extends State<TileLinkHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('连连看'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              showTileLinkGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),

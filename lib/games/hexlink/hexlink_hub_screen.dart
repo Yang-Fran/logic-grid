@@ -3,6 +3,7 @@ import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'hexlink_engine.dart';
+import 'hexlink_guide.dart';
 import 'hexlink_screen.dart';
 
 class HexLinkHubScreen extends StatefulWidget {
@@ -43,6 +44,16 @@ class _HexLinkHubScreenState extends State<HexLinkHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('六角连消'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              showHexLinkGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),

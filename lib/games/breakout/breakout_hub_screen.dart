@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../services/haptic_service.dart';
 import 'package:flutter/services.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'breakout_engine.dart';
+import 'breakout_guide.dart';
 import 'breakout_screen.dart';
 
 class BreakoutHubScreen extends StatefulWidget {
@@ -43,6 +45,16 @@ class _BreakoutHubScreenState extends State<BreakoutHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('极简打砖块'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              showBreakoutGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
