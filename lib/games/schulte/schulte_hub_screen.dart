@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/game_hub_scaffold.dart';
 import '../../widgets/game_icons.dart';
 import '../../widgets/game_modals.dart';
 import 'schulte_engine.dart';
@@ -89,7 +89,6 @@ class _SchulteHubScreenState extends State<SchulteHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final storage = StorageService.instance;
 
     var totalWins = 0;
@@ -99,6 +98,7 @@ class _SchulteHubScreenState extends State<SchulteHubScreen> {
       totalWins += r.wins;
       perfectWins += r.perfectWins;
     }
+
     final perfectRate = totalWins == 0
         ? '--'
         : '${((perfectWins / totalWins) * 100).round()}%';
@@ -107,251 +107,29 @@ class _SchulteHubScreenState extends State<SchulteHubScreen> {
         ? formatDuration(classicRecord.bestSeconds!)
         : '--:--';
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: const Text('舒尔特方格'),
-        actions: [
-          IconButton(
-            tooltip: '玩法与训练技巧',
-            onPressed: () {
-              HapticService.selection();
-              _openGuide();
-            },
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
+    return GameHubScaffold(
+      title: '舒尔特方格',
+      tagline: '按序速点全部数字，训练视觉广度与专注力',
+      emblem: const SchulteEmblem(size: 50),
+      guideTooltip: '玩法与训练技巧',
+      onOpenGuide: _openGuide,
+      metrics: [
+        HubMetricData(label: '累计完成', value: '$totalWins'),
+        HubMetricData(label: '零失误率', value: perfectRate, accent: true),
+        HubMetricData(label: '经典 5×5 最佳', value: classicBest),
+      ],
+      presets: [
+        for (final config in SchulteConfig.presets)
+          HubPresetRowData(
+            title: config.label,
+            subtitle: '${config.sizeText} · ${config.size * config.size} 格',
+            record: storage.getRecord(config.recordKey),
+            onTap: () => _openPlay(config),
+            winsLabel: '完成',
+            winsSuffix: ' 局',
+            emptyLabel: '未完成',
           ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          Row(
-            children: [
-              const SchulteEmblem(size: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '舒尔特方格',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '按序速点全部数字，训练视觉广度与专注力',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // 3-column metrics
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _Metric(label: '累计完成', value: '$totalWins'),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _Metric(
-                      label: '零失误率',
-                      value: perfectRate,
-                      accent: true,
-                    ),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _Metric(label: '经典 5×5 最佳', value: classicBest),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 18),
-          Text(
-            '选择规格',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < SchulteConfig.presets.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                  _SchultePresetRow(
-                    config: SchulteConfig.presets[i],
-                    record: storage.getRecord(SchulteConfig.presets[i].recordKey),
-                    onTap: () => _openPlay(SchulteConfig.presets[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({
-    required this.label,
-    required this.value,
-    this.accent = false,
-  });
-
-  final String label;
-  final String value;
-  final bool accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: accent ? cs.primary : cs.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SchultePresetRow extends StatelessWidget {
-  const _SchultePresetRow({
-    required this.config,
-    required this.record,
-    required this.onTap,
-  });
-
-  final SchulteConfig config;
-  final GameRecord record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final totalCells = config.size * config.size;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Text(
-                    config.label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${config.sizeText} · $totalCells 格',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (record.bestSeconds != null)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    formatDuration(record.bestSeconds!),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.primary,
-                    ),
-                  ),
-                  Text(
-                    '完成 ${record.wins} 局',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                '未完成',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.arrow_forward_rounded,
-              size: 16,
-              color: cs.onSurfaceVariant,
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

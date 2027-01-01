@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/game_hub_scaffold.dart';
 import '../../widgets/game_icons.dart';
 import '../../widgets/game_modals.dart';
 import 'loopover_engine.dart';
@@ -96,265 +96,41 @@ class _LoopoverHubScreenState extends State<LoopoverHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final storage = StorageService.instance;
+
     var totalWins = 0;
     var bestStreak = 0;
     var clearedPresets = 0;
     for (final p in LoopoverConfig.presets) {
-      final r = StorageService.instance.getRecord(p.recordKey);
+      final r = storage.getRecord(p.recordKey);
       totalWins += r.wins;
       if (r.bestStreak > bestStreak) bestStreak = r.bestStreak;
       if (r.wins > 0) clearedPresets++;
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: const Text('环面滑块'),
-        actions: [
-          IconButton(
-            tooltip: '玩法与复原技巧',
-            onPressed: () {
-              HapticService.selection();
-              _openGuide();
-            },
-            icon: const Icon(Icons.help_outline_rounded, size: 21),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
+    return GameHubScaffold(
+      title: '环面滑块',
+      tagline: '无空格循环推整行整列，平面魔方手感',
+      emblem: const LoopoverEmblem(size: 50),
+      guideTooltip: '玩法与复原技巧',
+      onOpenGuide: _openGuide,
+      metrics: [
+        HubMetricData(label: '总通关', value: '$totalWins', accent: true),
+        HubMetricData(label: '最长连胜', value: '$bestStreak'),
+        HubMetricData(
+          label: '已通关规格',
+          value: '$clearedPresets/${LoopoverConfig.presets.length}',
         ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          Row(
-            children: [
-              const LoopoverEmblem(size: 50),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '环面滑块',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '无空格循环推整行整列，平面魔方手感',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      ],
+      presets: [
+        for (final config in LoopoverConfig.presets)
+          HubPresetRowData(
+            title: config.label,
+            subtitle: config.sizeText,
+            record: storage.getRecord(config.recordKey),
+            onTap: () => _openPlay(config),
           ),
-          const SizedBox(height: 16),
-
-          // 3-column metrics panel
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _Metric(
-                      label: '总通关',
-                      value: '$totalWins',
-                      accent: true,
-                    ),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _Metric(
-                      label: '最长连胜',
-                      value: '$bestStreak',
-                    ),
-                  ),
-                  VerticalDivider(width: 1, color: cs.outlineVariant),
-                  Expanded(
-                    child: _Metric(
-                      label: '已通关规格',
-                      value: '$clearedPresets/${LoopoverConfig.presets.length}',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 18),
-          Text(
-            '选择规格',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < LoopoverConfig.presets.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                  _LoopoverPresetRow(
-                    config: LoopoverConfig.presets[i],
-                    record: StorageService.instance
-                        .getRecord(LoopoverConfig.presets[i].recordKey),
-                    onTap: () => _openPlay(LoopoverConfig.presets[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({
-    required this.label,
-    required this.value,
-    this.accent = false,
-  });
-
-  final String label;
-  final String value;
-  final bool accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: accent ? cs.primary : cs.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoopoverPresetRow extends StatelessWidget {
-  const _LoopoverPresetRow({
-    required this.config,
-    required this.record,
-    required this.onTap,
-  });
-
-  final LoopoverConfig config;
-  final GameRecord record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Text(
-                    config.label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    config.sizeText,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (record.bestSeconds != null)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    formatDuration(record.bestSeconds!),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.primary,
-                    ),
-                  ),
-                  Text(
-                    '胜 ${record.wins}',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                '未通关',
-                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
-              ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.arrow_forward_rounded,
-              size: 16,
-              color: cs.onSurfaceVariant,
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
