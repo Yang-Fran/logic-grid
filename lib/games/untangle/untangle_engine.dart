@@ -104,6 +104,9 @@ class UntangleGameState {
   bool get canUndo => _undoStack.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
 
+  /// 当前撤销栈深度，供 DFS 试探书签定位使用。
+  int get undoDepth => _undoStack.length;
+
   Map<String, dynamic> toJson() => {
         'nodes': [for (final n in nodes) n.toJson()],
         'edges': [

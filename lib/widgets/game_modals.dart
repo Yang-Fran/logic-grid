@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/rating_service.dart';
 import '../services/storage_service.dart';
 
 class GuideSection {
@@ -221,6 +222,7 @@ Future<void> showVictoryDialog(
   String? extraMetricLabel,
   String? extraMetricValue,
   int? coinsEarned,
+  RatingUpdateResult? ratingResult,
 }) {
   final cs = Theme.of(context).colorScheme;
   return showDialog<void>(
@@ -351,6 +353,11 @@ Future<void> showVictoryDialog(
                 ),
               ),
               const SizedBox(height: 18),
+              if (ratingResult != null && !ratingResult.isShadow)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _RatingDeltaRow(result: ratingResult),
+                ),
               Row(
                 children: [
                   Expanded(
@@ -393,6 +400,72 @@ Future<void> showVictoryDialog(
       );
     },
   );
+}
+
+/// 结算弹窗里的排位分变化行。
+///
+/// 仅在非影子模式下渲染——标定未稳定前不向玩家展示分数，避免错误标定
+/// 造成的分数波动被当成 bug。
+class _RatingDeltaRow extends StatelessWidget {
+  const _RatingDeltaRow({required this.result});
+
+  final RatingUpdateResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final delta = result.delta;
+    final sign = delta > 0 ? '+' : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: cs.primary.withValues(alpha: 0.07),
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '排位分',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${result.current.rating}',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$sign$delta',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: delta >= 0 ? cs.primary : cs.error,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            result.current.tier.label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: cs.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MetricCell extends StatelessWidget {

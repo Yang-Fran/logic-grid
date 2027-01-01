@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'home/home_screen.dart';
+import 'services/calibration_service.dart';
 import 'services/currency_service.dart';
 import 'services/rating_service.dart';
 import 'services/storage_service.dart';
@@ -10,6 +11,7 @@ Future<void> main() async {
   await StorageService.instance.init();
   await CurrencyService.instance.init();
   await RatingService.instance.init();
+  await CalibrationService.instance.init();
   runApp(const PuzzleCollectionApp());
 }
 

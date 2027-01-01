@@ -4,8 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
+import '../../services/calibration_service.dart';
+import '../../services/checkpoint_bookmarks.dart';
+import '../../services/rating_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calibration_sheet.dart';
 import '../../widgets/game_modals.dart';
 import '../../widgets/zoomable_board.dart';
 import 'nonogram_engine.dart';
@@ -38,7 +42,16 @@ class _NonogramScreenState extends State<NonogramScreen> {
   NonogramTool _tool = NonogramTool.fill;
   late bool _autoCrossCompleted;
   bool _usedUndo = false;
+
+  /// 本局已付费使用的逻辑提示次数，用于排位结算的提示折扣。
+  int _hintsUsed = 0;
   bool _winRecorded = false;
+
+  /// DFS 试探书签。撤销/重做永远免费，书签同样免费。
+  final CheckpointBookmarks _bookmarks = CheckpointBookmarks();
+
+  /// 本局是否从存档续玩——续玩样本的用时不完整，标定时需剔除。
+  bool _resumedFromSave = false;
 
   Timer? _longPressTimer;
   (int, int)? _longPressCell;
@@ -85,6 +98,8 @@ class _NonogramScreenState extends State<NonogramScreen> {
       _game = NonogramGameState.fromJson(data['game'] as Map<String, dynamic>);
       _elapsedSeconds = (data['elapsedSeconds'] as int?) ?? 0;
       _usedUndo = (data['usedUndo'] as bool?) ?? false;
+      _hintsUsed = (data['hintsUsed'] as int?) ?? 0;
+      _resumedFromSave = true;
       return !_game!.isWon;
     } catch (_) {
       return false;
@@ -100,6 +115,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
         'game': game.toJson(),
         'elapsedSeconds': _elapsedSeconds,
         'usedUndo': _usedUndo,
+        'hintsUsed': _hintsUsed,
       });
     } else {
       StorageService.instance.clearSave(_saveKey);
@@ -116,11 +132,76 @@ class _NonogramScreenState extends State<NonogramScreen> {
     super.dispose();
   }
 
+  /// 询问本局体感难度并落盘，用于离线拟合难度权重。
+  ///
+  /// 直接关闭弹窗视为放弃标注，不写入任何数据。
+  Future<void> _collectCalibration(NonogramPuzzle puzzle) async {
+    if (!CalibrationService.instance.enabled) return;
+    if (!mounted) return;
+
+    final label = await showCalibrationSheet(
+      context,
+      configLabel: '${_config.displayBadge} · ${_config.sizeText}',
+    );
+    if (label == null || !mounted) return;
+
+    await CalibrationService.instance.add(
+      CalibrationSample(
+        gameId: 'nonogram',
+        configId: _config.id,
+        variant: _config.variant.name,
+        rows: puzzle.rows,
+        cols: puzzle.cols,
+        rowClues: puzzle.rowClues,
+        colClues: puzzle.colClues,
+        solverScore: puzzle.rating.score,
+        elapsedSeconds: _elapsedSeconds,
+        hintsUsed: _hintsUsed,
+        usedUndo: _usedUndo,
+        resumed: _resumedFromSave,
+        label: label,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
   void _clearHint() {
     if (_activeHint != null) {
       _activeHint = null;
       _hintShowTarget = false;
     }
+  }
+
+  /// 在当前撤销栈深度切换 DFS 试探书签。
+  void _toggleCheckpoint() {
+    final game = _game;
+    if (game == null || game.isWon) return;
+    HapticService.selection();
+    setState(() {
+      _bookmarks.toggle(game.undoDepth);
+    });
+  }
+
+  /// 回退到最近的、更早的书签深度。
+  ///
+  /// 通过连续撤销实现，因此回退后的状态仍可用「重做」逐步恢复。
+  void _revertToCheckpoint() {
+    final game = _game;
+    if (game == null) return;
+    final target = _bookmarks.nearestBefore(game.undoDepth);
+    if (target == null) return;
+
+    HapticService.medium();
+    setState(() {
+      while (game.undoDepth > target && game.undo()) {
+        // 连续撤销到目标深度
+      }
+      _usedUndo = true;
+      _clearHint();
+      _settleTimer?.cancel();
+      _syncSettledIndicators();
+      _persistGame();
+    });
   }
 
   void _syncSettledIndicators() {
@@ -177,7 +258,10 @@ class _NonogramScreenState extends State<NonogramScreen> {
       _generating = true;
       _elapsedSeconds = 0;
       _usedUndo = false;
+      _hintsUsed = 0;
       _winRecorded = false;
+      _resumedFromSave = false;
+      _bookmarks.clear();
       _clearHint();
     });
 
@@ -287,7 +371,12 @@ class _NonogramScreenState extends State<NonogramScreen> {
     final game = _game;
     if (game == null || !game.isStrokeActive) return;
     final wasWon = game.isWon;
+    final depthBefore = game.undoDepth;
     final committedAction = game.endStroke(autoCrossCompletedLines: false);
+    // 新笔画会丢弃重做分支，落在该分支上的书签随之失效。
+    if (committedAction != StrokeAction.none) {
+      _bookmarks.pruneAfter(depthBefore);
+    }
     _persistGame();
 
     if (!wasWon && game.isWon) {
@@ -317,20 +406,34 @@ class _NonogramScreenState extends State<NonogramScreen> {
         isNewBest: outcome.isNewBest,
       );
       await CurrencyService.instance.award(earned);
+
+      // 排位结算：题目难度经标定映射到统一 Elo 量纲。
+      // 影子模式下只计算、不落盘，UI 也不展示分数变化。
+      final ratingResult = await RatingService.instance.recordResult(
+        gameId: 'nonogram',
+        puzzleRating: toPuzzleRating(game.puzzle.rating).rating,
+        won: true,
+        hintsUsed: _hintsUsed,
+      );
+
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
         context,
         gameTitle: _screenTitle,
         difficultyLabel:
-            '${_config.displayBadge} · ${game.puzzle.difficultyLabel} ${game.puzzle.difficultyScore}',
+            '${_config.displayBadge} · ${toPuzzleRating(game.puzzle.rating).tier.label}',
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
         extraMetricLabel: '评价',
         extraMetricValue: _usedUndo ? '通关' : '无撤销完美',
         coinsEarned: earned,
+        ratingResult: ratingResult,
         onNewGame: () => _loadNewPuzzle(_config, recordAbandon: false),
       );
+
+      // 难度标定采集：结算弹窗关闭后询问体感，不干扰正常通关流程。
+      await _collectCalibration(game.puzzle);
       return;
     }
 
@@ -456,6 +559,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
     setState(() {
       _activeHint = hint;
       _hintShowTarget = choice == 'full';
+      _hintsUsed++;
     });
   }
 
@@ -621,7 +725,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
                       borderRadius: BorderRadius.circular(3),
                     ),
                     child: Text(
-                      '${game.puzzle.difficultyLabel} · ${game.puzzle.difficultyScore}',
+                      toPuzzleRating(game.puzzle.rating).tier.label,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
@@ -844,6 +948,24 @@ class _NonogramScreenState extends State<NonogramScreen> {
                           setState(() {});
                         }
                       },
+                    ),
+                    const SizedBox(width: 6),
+                    _DockIconButton(
+                      icon: _bookmarks.isMarked(game?.undoDepth ?? -1)
+                          ? Icons.flag_rounded
+                          : Icons.outlined_flag_rounded,
+                      tooltip: _bookmarks.count > 0
+                          ? '试探节点 ${_bookmarks.count}（再点取消）'
+                          : '标记试探节点',
+                      enabled: game != null && !game.isWon,
+                      onTap: _toggleCheckpoint,
+                    ),
+                    const SizedBox(width: 6),
+                    _DockIconButton(
+                      icon: Icons.history_rounded,
+                      tooltip: '回退到上一个节点',
+                      enabled: _bookmarks.canRevert(game?.undoDepth ?? 0),
+                      onTap: _revertToCheckpoint,
                     ),
                   ],
                 ),

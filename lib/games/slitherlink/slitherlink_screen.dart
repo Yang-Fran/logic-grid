@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/currency_service.dart';
+import '../../services/checkpoint_bookmarks.dart';
 import '../../services/haptic_service.dart';
+import '../../services/puzzle_rating.dart';
+import '../../services/rating_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/game_modals.dart';
@@ -36,6 +39,9 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
   late SlitherTool _tool;
   bool _usedUndo = false;
   bool _winRecorded = false;
+
+  /// DFS 试探书签。撤销/重做永远免费，书签同样免费。
+  final CheckpointBookmarks _bookmarks = CheckpointBookmarks();
 
   Timer? _clockTimer;
   int _elapsedSeconds = 0;
@@ -75,6 +81,35 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     }
   }
 
+  /// 在当前撤销栈深度切换 DFS 试探书签。
+  void _toggleCheckpoint() {
+    final game = _game;
+    if (game == null || game.isWon) return;
+    HapticService.selection();
+    setState(() {
+      _bookmarks.toggle(game.undoDepth);
+    });
+  }
+
+  /// 回退到最近的、更早的书签深度。
+  ///
+  /// 通过连续撤销实现，因此回退后的状态仍可用「重做」逐步恢复。
+  void _revertToCheckpoint() {
+    final game = _game;
+    if (game == null) return;
+    final target = _bookmarks.nearestBefore(game.undoDepth);
+    if (target == null) return;
+
+    HapticService.medium();
+    setState(() {
+      while (game.undoDepth > target && game.undo()) {
+        // 连续撤销到目标深度
+      }
+      _usedUndo = true;
+      _persistGame();
+    });
+  }
+
   void _persistGame() {
     final game = _game;
     if (game == null) return;
@@ -108,6 +143,7 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
       _elapsedSeconds = 0;
       _usedUndo = false;
       _winRecorded = false;
+      _bookmarks.clear();
     });
 
     final puzzle = await generateSlitherlinkAsync(config);
@@ -245,7 +281,12 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
     final game = _game;
     if (game == null || !game.isStrokeActive) return;
     final wasWon = game.isWon;
+    final depthBefore = game.undoDepth;
     game.endStroke();
+    // 新笔画会丢弃重做分支，落在该分支上的书签随之失效。
+    if (game.undoDepth > depthBefore) {
+      _bookmarks.pruneAfter(depthBefore);
+    }
     _persistGame();
     setState(() {});
 
@@ -260,21 +301,31 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         isPerfect: !_usedUndo,
       );
       final rating = game.puzzle.rating;
+      final puzzleRating = toPuzzleRating(rating);
       final cells = _config.cellCount;
       final sizeTier = cells >= 85 ? 4 : cells >= 55 ? 3 : cells >= 30 ? 2 : 1;
-      final ratingTier = rating.difficultyScore >= 1950
-          ? 4
-          : rating.difficultyScore >= 1600
-              ? 3
-              : rating.difficultyScore >= 1250
-                  ? 2
-                  : 1;
+      final ratingTier = switch (puzzleRating.tier) {
+        PuzzleTier.grandmaster => 4,
+        PuzzleTier.master => 4,
+        PuzzleTier.expert => 3,
+        PuzzleTier.advanced => 2,
+        _ => 1,
+      };
       final tier = max(sizeTier, ratingTier);
       final earned = CurrencyService.rewardForPuzzle(
         tier: tier,
         isNewBest: outcome.isNewBest,
       );
       await CurrencyService.instance.award(earned);
+
+      // 排位结算：题目难度经标定映射到统一 Elo 量纲。
+      // 影子模式下只计算、不落盘，UI 也不展示分数变化。
+      final ratingResult = await RatingService.instance.recordResult(
+        gameId: 'slitherlink',
+        puzzleRating: puzzleRating.rating,
+        won: true,
+      );
+
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -283,10 +334,11 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
         difficultyLabel: _config.displayBadge,
         elapsedSeconds: _elapsedSeconds,
         outcome: outcome,
-        extraMetricLabel: '题目评分',
+        extraMetricLabel: '题目难度',
         extraMetricValue:
-            '${rating.difficultyScore} ${rating.label}${_usedUndo ? '' : ' · 无撤销'}',
+            '${puzzleRating.tier.label}${_usedUndo ? '' : ' · 无撤销'}',
         coinsEarned: earned,
+        ratingResult: ratingResult,
         onNewGame: () => _loadNewPuzzle(_config),
       );
     }
@@ -409,8 +461,8 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                     color: cs.outlineVariant,
                   ),
                   _HudCell(
-                    label: '难度评分',
-                    value: '${rating.difficultyScore} · ${rating.label}',
+                    label: '难度',
+                    value: toPuzzleRating(rating).tier.label,
                     accent: true,
                   ),
                 ],
@@ -587,6 +639,24 @@ class _SlitherlinkScreenState extends State<SlitherlinkScreen> {
                           setState(() {});
                         }
                       },
+                    ),
+                    const SizedBox(width: 6),
+                    _IconBtn(
+                      icon: _bookmarks.isMarked(game?.undoDepth ?? -1)
+                          ? Icons.flag_rounded
+                          : Icons.outlined_flag_rounded,
+                      tooltip: _bookmarks.count > 0
+                          ? '试探节点 ${_bookmarks.count}（再点取消）'
+                          : '标记试探节点',
+                      enabled: game != null && !game.isWon,
+                      onTap: _toggleCheckpoint,
+                    ),
+                    const SizedBox(width: 6),
+                    _IconBtn(
+                      icon: Icons.history_rounded,
+                      tooltip: '回退到上一个节点',
+                      enabled: _bookmarks.canRevert(game?.undoDepth ?? 0),
+                      onTap: _revertToCheckpoint,
                     ),
                   ],
                 ),
@@ -804,16 +874,18 @@ class _IconBtn extends StatelessWidget {
     required this.icon,
     required this.enabled,
     required this.onTap,
+    this.tooltip,
   });
 
   final IconData icon;
   final bool enabled;
   final VoidCallback onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
+    final button = Material(
       color: cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(3),
@@ -835,5 +907,7 @@ class _IconBtn extends StatelessWidget {
         ),
       ),
     );
+    if (tooltip == null) return button;
+    return Tooltip(message: tooltip!, child: button);
   }
 }

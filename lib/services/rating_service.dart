@@ -94,12 +94,18 @@ class RatingUpdateResult {
     required this.current,
     required this.delta,
     required this.unlockedNewAchievement,
+    this.isShadow = false,
   });
 
   final GameRating previous;
   final GameRating current;
   final int delta;
   final bool unlockedNewAchievement;
+
+  /// 本次结算是否为影子模式（只计算、未写入存档）。
+  ///
+  /// 为 `true` 时 UI 不应展示「排位分 +N」这类会误导玩家的文案。
+  final bool isShadow;
 
   RatingAchievement get achievement => current.achievement;
 }
@@ -121,6 +127,14 @@ class RatingService {
   static const _kPrefix = 'rating_';
 
   SharedPreferences? _prefs;
+
+  /// 影子模式：为 `true` 时 [recordResult] 照常计算并返回结果，但**不写入存档**。
+  ///
+  /// 难度标定尚未稳定前应保持开启——排位分一旦落盘就只能靠清档回滚。
+  /// 标定数据确认合理后改为 `false`。
+  ///
+  /// 暴露为实例字段而非编译期常量，便于测试覆盖两种状态。
+  bool shadowMode = true;
 
   /// Incremented on every mutation so Hub/Home widgets can listen cleanly.
   final ValueNotifier<int> versionNotifier = ValueNotifier<int>(0);
@@ -202,7 +216,9 @@ class RatingService {
       wins: prev.wins + (won ? 1 : 0),
     );
 
-    await _save(gameId, next);
+    if (!shadowMode) {
+      await _save(gameId, next);
+    }
 
     final unlocked = next.achievement.index > prev.achievement.index;
     return RatingUpdateResult(
@@ -210,6 +226,7 @@ class RatingService {
       current: next,
       delta: nextRating - prev.rating,
       unlockedNewAchievement: unlocked,
+      isShadow: shadowMode,
     );
   }
 

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../services/haptic_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/game_icons.dart';
 import 'untangle_engine.dart';
+import 'untangle_guide.dart';
 import 'untangle_screen.dart';
 
 class UntangleHubScreen extends StatefulWidget {
@@ -124,6 +126,16 @@ class _UntangleHubScreenState extends State<UntangleHubScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('解线结'),
+        actions: [
+          IconButton(
+            tooltip: '玩法与技巧说明',
+            onPressed: () {
+              HapticService.selection();
+              showUntangleGuideSheet(context);
+            },
+            icon: const Icon(Icons.help_outline_rounded, size: 21),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),

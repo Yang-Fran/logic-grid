@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/calibration_service.dart';
 import '../services/currency_service.dart';
 import '../services/haptic_service.dart';
 import '../services/storage_service.dart';
@@ -16,12 +18,42 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late bool _haptics;
   late String _breakoutPowerStyle;
+  late bool _calibrationEnabled;
+  int _calibrationCount = 0;
 
   @override
   void initState() {
     super.initState();
     _haptics = StorageService.instance.loadHapticsEnabled();
     _breakoutPowerStyle = StorageService.instance.loadBreakoutPowerStyle();
+    _calibrationEnabled = CalibrationService.instance.enabled;
+    _calibrationCount = CalibrationService.instance.count;
+  }
+
+  /// 复制标定数据到剪贴板。
+  Future<void> _exportCalibration() async {
+    final json = CalibrationService.instance.exportJson();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!mounted) return;
+    setState(() => _calibrationCount = CalibrationService.instance.count);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已复制 $_calibrationCount 条标定数据到剪贴板'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _clearCalibration() async {
+    await _confirmAction(
+      title: '清空标定数据？',
+      content: '将删除已采集的全部体感标注，此操作不可恢复。',
+      onConfirm: () async {
+        await CalibrationService.instance.clear();
+        if (!mounted) return;
+        setState(() => _calibrationCount = 0);
+      },
+    );
   }
 
   Future<void> _confirmAction({
@@ -211,6 +243,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 20),
+              _SectionTitle('难度标定（开发用）'),
+              const SizedBox(height: 8),
+              _SwissBox(
+                child: Column(
+                  children: [
+                    _SwitchRow(
+                      title: '通关后询问体感难度',
+                      subtitle: '仅用于校准难度评分，正式发布前关闭',
+                      value: _calibrationEnabled,
+                      onChanged: (v) async {
+                        await CalibrationService.instance.setEnabled(v);
+                        if (!mounted) return;
+                        setState(() => _calibrationEnabled = v);
+                      },
+                    ),
+                    Divider(height: 1, color: cs.outlineVariant),
+                    _ActionRow(
+                      title: '复制标定数据（已采集 $_calibrationCount 条）',
+                      subtitle: _calibrationCount == 0
+                          ? '通关数织后标注即可采集'
+                          : '复制 JSON 到剪贴板，粘贴给开发者做权重拟合',
+                      onTap: _calibrationCount == 0 ? null : _exportCalibration,
+                    ),
+                    Divider(height: 1, color: cs.outlineVariant),
+                    _ActionRow(
+                      title: '清空标定数据',
+                      subtitle: '删除全部已采集的体感标注',
+                      danger: true,
+                      onTap: _calibrationCount == 0 ? null : _clearCalibration,
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
               _SectionTitle('灵感点与数据管理'),
               const SizedBox(height: 8),
               _SwissBox(
@@ -498,12 +565,23 @@ class _ActionRow extends StatelessWidget {
 
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+
+  /// 为 null 时呈禁用态（用于「无数据时不可导出」这类场景）。
+  final VoidCallback? onTap;
   final bool danger;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final enabled = onTap != null;
+    final titleColor = !enabled
+        ? cs.onSurfaceVariant.withValues(alpha: 0.5)
+        : danger
+            ? cs.error
+            : cs.onSurface;
+    final subColor = enabled
+        ? cs.onSurfaceVariant
+        : cs.onSurfaceVariant.withValues(alpha: 0.5);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -519,13 +597,13 @@ class _ActionRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: danger ? cs.error : cs.onSurface,
+                      color: titleColor,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    style: TextStyle(fontSize: 11.5, color: subColor),
                   ),
                 ],
               ),
@@ -533,7 +611,11 @@ class _ActionRow extends StatelessWidget {
             Icon(
               Icons.chevron_right_rounded,
               size: 18,
-              color: danger ? cs.error : cs.onSurfaceVariant,
+              color: !enabled
+                  ? cs.onSurfaceVariant.withValues(alpha: 0.35)
+                  : danger
+                      ? cs.error
+                      : cs.onSurfaceVariant,
             ),
           ],
         ),

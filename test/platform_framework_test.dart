@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:puzzle_collection/services/checkpoint_bookmarks.dart';
 import 'package:puzzle_collection/services/rating_service.dart';
 import 'package:puzzle_collection/widgets/rating_widgets.dart';
 import 'package:puzzle_collection/widgets/timeline_dock.dart';
@@ -12,6 +13,12 @@ void main() {
     setUp(() async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await RatingService.instance.init();
+      // 持久化路径的测试需要关闭影子模式。
+      RatingService.instance.shadowMode = false;
+    });
+
+    tearDown(() {
+      RatingService.instance.shadowMode = true;
     });
 
     test('starts unrated at 1000 and climbs on clean wins with achievements',
@@ -87,6 +94,26 @@ void main() {
       expect(sudoku.hasPlayed, isTrue);
       expect(sudoku.rating, greaterThan(RatingService.initialRating));
     });
+
+    test('shadow mode computes results without persisting', () async {
+      RatingService.instance.shadowMode = true;
+
+      final result = await RatingService.instance.recordResult(
+        gameId: 'net',
+        puzzleRating: 1500,
+        won: true,
+      );
+
+      // 计算照常进行
+      expect(result.isShadow, isTrue);
+      expect(result.delta, greaterThan(0));
+      expect(result.current.rankedGames, 1);
+
+      // 但存档未被写入
+      final stored = RatingService.instance.getRating('net');
+      expect(stored.hasPlayed, isFalse);
+      expect(stored.rating, RatingService.initialRating);
+    });
   });
 
   group('TimelineHistory DFS checkpoints', () {
@@ -138,6 +165,48 @@ void main() {
       expect(h.length, 4);
       expect(h.checkpointIndices, [1]);
       expect(h.revertToCheckpoint(), 2);
+    });
+  });
+
+  group('CheckpointBookmarks', () {
+    test('toggles, finds nearest earlier depth, and prunes branches', () {
+      final b = CheckpointBookmarks();
+
+      expect(b.count, 0);
+      expect(b.canRevert(0), isFalse);
+
+      // 在深度 3 与 6 打点
+      expect(b.toggle(3), isTrue);
+      expect(b.toggle(6), isTrue);
+      expect(b.count, 2);
+      expect(b.isMarked(3), isTrue);
+
+      // 同一深度再次切换即取消
+      expect(b.toggle(3), isFalse);
+      expect(b.count, 1);
+      expect(b.isMarked(3), isFalse);
+      b.toggle(3);
+
+      // 回退目标必须是严格更早的节点
+      expect(b.nearestBefore(6), 3);
+      expect(b.nearestBefore(3), isNull);
+      expect(b.canRevert(8), isTrue);
+      expect(b.canRevert(2), isFalse);
+
+      // 走出新分支时，落在被丢弃分支上的书签失效
+      b.pruneAfter(4);
+      expect(b.depths, [3]);
+
+      b.clear();
+      expect(b.count, 0);
+    });
+
+    test('caps bookmark count by dropping the earliest', () {
+      final b = CheckpointBookmarks(maxCount: 3);
+      for (var d = 1; d <= 5; d++) {
+        b.toggle(d);
+      }
+      expect(b.depths, [3, 4, 5]);
     });
   });
 

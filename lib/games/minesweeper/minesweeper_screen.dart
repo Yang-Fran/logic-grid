@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../services/currency_service.dart';
 import '../../services/haptic_service.dart';
+import '../../services/rating_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/game_modals.dart';
@@ -369,6 +370,17 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
       if (earned > 0) {
         await CurrencyService.instance.award(earned);
       }
+
+      // 排位结算：题目难度由求解器画像经标定映射到统一 Elo 量纲。
+      // 影子模式下只计算、不落盘，UI 也不展示分数变化。
+      final ratingResult = await RatingService.instance.recordResult(
+        gameId: 'minesweeper',
+        puzzleRating:
+            toPuzzleRating(analyzeMinesweeperDifficulty(_board)).rating,
+        won: true,
+        mistakes: _revivedThisGame ? 1 : 0,
+      );
+
       if (!mounted) return;
       setState(() {});
       await showVictoryDialog(
@@ -380,6 +392,7 @@ class _MinesweeperScreenState extends State<MinesweeperScreen> {
         extraMetricLabel: '3BV/s',
         extraMetricValue: threeBvPerSec.toStringAsFixed(2),
         coinsEarned: earned,
+        ratingResult: ratingResult,
         onNewGame: _startNewGame,
       );
     } else {
