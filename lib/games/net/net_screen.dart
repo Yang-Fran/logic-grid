@@ -157,7 +157,7 @@ class _NetScreenState extends State<NetScreen> {
       context,
       gameTitle: '旋转接线',
       difficultyLabel:
-          '${widget.config.variant.label} ${widget.config.sizeText} · ${_game.difficulty.tier.label} ${_game.difficulty.score}',
+          '${widget.config.variant.label} ${widget.config.sizeText} · ${toPuzzleRating(_game.difficulty).tier.label}',
       elapsedSeconds: _elapsedSeconds,
       outcome: outcome,
       extraMetricLabel: '旋转步数',
@@ -269,7 +269,7 @@ class _NetScreenState extends State<NetScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                '${widget.config.variant.label} · ${widget.config.label} ${widget.config.sizeText} · ${_game.difficulty.tier.label} ${_game.difficulty.score}',
+                '${widget.config.variant.label} · ${widget.config.label} ${widget.config.sizeText} · ${toPuzzleRating(_game.difficulty).tier.label}',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11.5,

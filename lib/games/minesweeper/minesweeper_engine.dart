@@ -1,6 +1,8 @@
 import 'dart:isolate';
 import 'dart:math';
 
+import '../../services/puzzle_rating.dart';
+
 enum MinesweeperVariant {
   classic('经典', '从安全格出发，标准雷密纯逻辑推演'),
   brainburner('烧脑', '高密度雷区，线索充足、节奏紧凑'),
@@ -1747,4 +1749,136 @@ MinesweeperHint? _findComponentOrGlobalHint({
   }
 
   return null;
+}
+
+/// 扫雷盘面的难度画像。
+///
+/// 与生成器内部的挑选分数不同，这里量化的是「玩家从预翻开状态出发，
+/// 需要多少深层推理才能通关」，可跨游戏比较。
+class MinesweeperDifficultyProfile {
+  const MinesweeperDifficultyProfile({
+    required this.rawScore,
+    required this.maxLogicTier,
+    required this.l2Steps,
+    required this.l3Steps,
+    required this.l4Steps,
+    required this.totalCells,
+    required this.mineCount,
+    required this.anchorCount,
+  });
+
+  /// 原始难度分，量纲与数织/数回不同，需经标定才能跨游戏比较。
+  final int rawScore;
+
+  /// 通关所需的最高推理层级（1–4）。
+  final int maxLogicTier;
+
+  final int l2Steps;
+  final int l3Steps;
+  final int l4Steps;
+  final int totalCells;
+  final int mineCount;
+
+  /// 开局预翻开的锚点数量；越少说明开局突破口越稀缺。
+  final int anchorCount;
+
+  /// 雷密度（0–1）。
+  double get mineDensity => totalCells == 0 ? 0.0 : mineCount / totalCells;
+}
+
+/// 评估任意扫雷盘面的逻辑难度。
+///
+/// 从当前已翻开状态重跑 4 层证明求解器，统计各层步数。
+/// 供 Rating 结算与标定脚本使用。
+MinesweeperDifficultyProfile analyzeMinesweeperDifficulty(
+  MinesweeperBoard board,
+) {
+  final neighbors = _buildNeighbors(board.rows, board.cols);
+  final seeds = <int>[
+    for (var i = 0; i < board.totalCells; i++)
+      if (board.revealed[i]) i,
+  ];
+
+  // 完全未翻开的盘面无法评估，退化为中性画像。
+  if (seeds.isEmpty) {
+    return MinesweeperDifficultyProfile(
+      rawScore: 0,
+      maxLogicTier: 1,
+      l2Steps: 0,
+      l3Steps: 0,
+      l4Steps: 0,
+      totalCells: board.totalCells,
+      mineCount: board.mineCount,
+      anchorCount: 0,
+    );
+  }
+
+  final profile = _solveStratified(
+    rows: board.rows,
+    cols: board.cols,
+    mineCount: board.mineCount,
+    adj: board.adjacent,
+    neighbors: neighbors,
+    seeds: seeds,
+  );
+
+  // 原始分构成：
+  // - 层级分：L4 最重，L3 次之，L2 再次
+  // - 规模分：大盘面本身增加记忆负担
+  // - 稀缺分：预翻开锚点越少，开局越难找到突破口
+  // - 密度分：高雷密压缩容错空间
+  final tierScore = profile.l4Steps * 300.0 +
+      profile.l3Steps * 120.0 +
+      profile.l2Steps * 22.0;
+  final sizeScore = min(180.0, max(0.0, (sqrt(board.totalCells) - 5.0) * 14.0));
+  final scarcityScore = max(0.0, 120.0 - seeds.length * 6.0);
+  final density = board.totalCells == 0 ? 0.0 : board.mineCount / board.totalCells;
+  final densityScore = (density * 260.0).clamp(0.0, 110.0);
+
+  final rawScore =
+      (60.0 + tierScore + sizeScore + scarcityScore + densityScore).round();
+
+  return MinesweeperDifficultyProfile(
+    rawScore: rawScore,
+    maxLogicTier: profile.maxTier,
+    l2Steps: profile.l2Steps,
+    l3Steps: profile.l3Steps,
+    l4Steps: profile.l4Steps,
+    totalCells: board.totalCells,
+    mineCount: board.mineCount,
+    anchorCount: seeds.length,
+  );
+}
+
+/// 扫雷原始难度分到统一 Elo 量纲的标定曲线。
+///
+/// 锚点由 `scripts/calibrate_rating.dart` 对经典/烧脑/地狱全部规格批量采样后
+/// 按分位数生成。
+final RatingCalibration minesweeperRatingCalibration =
+    RatingCalibration(const [
+  RatingAnchor(220, 800),
+  RatingAnchor(357, 1000),
+  RatingAnchor(485, 1250),
+  RatingAnchor(657, 1550),
+  RatingAnchor(821, 1900),
+]);
+
+/// 把扫雷盘面的难度画像转换为跨游戏统一的 [PuzzleRating]。
+///
+/// [MinesweeperDifficultyProfile.rawScore] 保留在 [PuzzleRating.rawScore] 中，
+/// 不对外展示。
+PuzzleRating toPuzzleRating(MinesweeperDifficultyProfile profile) {
+  return minesweeperRatingCalibration.apply(
+    profile.rawScore,
+    factors: {
+      'maxLogicTier': profile.maxLogicTier,
+      'l2Steps': profile.l2Steps,
+      'l3Steps': profile.l3Steps,
+      'l4Steps': profile.l4Steps,
+      'totalCells': profile.totalCells,
+      'mineCount': profile.mineCount,
+      'anchorCount': profile.anchorCount,
+      'mineDensity': profile.mineDensity,
+    },
+  );
 }

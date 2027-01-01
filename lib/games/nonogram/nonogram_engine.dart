@@ -1,6 +1,8 @@
 import 'dart:isolate';
 import 'dart:math';
 
+import '../../services/puzzle_rating.dart';
+
 enum NonogramVariant {
   classic('经典', '纯单线逻辑推演，开局有清晰突破口'),
   endgame('残局', '小盘硬核残局，考验深层推演与假设反证');
@@ -481,6 +483,9 @@ class NonogramGameState {
 
   bool get canUndo => _undoStack.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
+
+  /// 当前撤销栈深度，供 DFS 试探书签定位使用。
+  int get undoDepth => _undoStack.length;
   bool get isStrokeActive => _strokeStart != null;
   (int, int)? get activeCell => _strokeLast ?? _strokeStart;
   AxisLock get axisLock => _axisLock;
@@ -1052,6 +1057,114 @@ Future<NonogramPuzzle> generateNonogramAsync(
   return Isolate.run(
     () => generateNonogramSync(config, seed: seed),
   );
+}
+
+/// 一条推理链的记录。
+///
+/// 链 = 从一个起点出发，沿 dirty 传播连续推进，直到不再有进展。
+/// 链内推进对人是廉价的（视线已经在那里），链断裂才需要重新扫盘。
+class SolveChain {
+  const SolveChain({
+    required this.startIsRow,
+    required this.startIndex,
+    required this.startGain,
+    required this.steps,
+    required this.totalGain,
+    required this.unsolvedAtEnd,
+  });
+
+  /// 起点是行还是列。
+  final bool startIsRow;
+
+  /// 起点的行号或列号。
+  final int startIndex;
+
+  /// 起点这一步的确定格数（人"一眼看出"的收益）。
+  final int startGain;
+
+  /// 链内推进的步数（每步 = 一轮 dirty 传播）。
+  final int steps;
+
+  /// 整条链的总收益（确定格数）。
+  final int totalGain;
+
+  /// 链结束时的未解格数。越大说明后续搜索面越宽。
+  final int unsolvedAtEnd;
+}
+
+/// 链式求解的完整轨迹，用于难度测量。
+class SolveTrace {
+  const SolveTrace({
+    required this.chains,
+    required this.breakCount,
+    required this.searchCostAtBreaks,
+    required this.stuckCount,
+  });
+
+  final List<SolveChain> chains;
+
+  /// 链断裂次数 = 人需要重新"注意到"新起点的次数。
+  final int breakCount;
+
+  /// 每次断裂时的搜索面（未解格数），用于加权断裂成本。
+  final List<int> searchCostAtBreaks;
+
+  /// 需要 L3 假设反证才能突破的卡点次数。
+  final int stuckCount;
+
+  /// 最长的链（步数）。
+  int get maxChainSteps =>
+      chains.isEmpty ? 0 : chains.map((c) => c.steps).reduce(max);
+
+  /// 最大搜索面。
+  int get maxSearchCost =>
+      searchCostAtBreaks.isEmpty ? 0 : searchCostAtBreaks.reduce(max);
+
+  /// 平均搜索面。
+  double get avgSearchCost => searchCostAtBreaks.isEmpty
+      ? 0.0
+      : searchCostAtBreaks.reduce((a, b) => a + b) / searchCostAtBreaks.length;
+
+  /// 链的平均收益。
+  double get avgChainGain =>
+      chains.isEmpty ? 0.0 : chains.map((c) => c.totalGain).reduce((a, b) => a + b) / chains.length;
+
+  /// 最短链的收益（越小说明越容易卡住）。
+  int get minChainGain =>
+      chains.isEmpty ? 0 : chains.map((c) => c.totalGain).reduce(min);
+
+  Map<String, dynamic> toJson() => {
+        'chains': [
+          for (final c in chains)
+            {
+              'row': c.startIsRow,
+              'idx': c.startIndex,
+              'startGain': c.startGain,
+              'steps': c.steps,
+              'gain': c.totalGain,
+              'unsolved': c.unsolvedAtEnd,
+            }
+        ],
+        'breaks': breakCount,
+        'searchCost': searchCostAtBreaks,
+        'stuck': stuckCount,
+      };
+}
+
+/// 起点选择策略。用于验证指标对策略的敏感度。
+enum ChainStartStrategy {
+  /// 贪心：选单行确定格最多的那条（模拟"先看最明显的"）。
+  greedy('贪心最大收益'),
+
+  /// 顺序：按行列自然顺序取第一条有收益的（模拟"从头扫"）。
+  sequential('顺序扫描'),
+
+  /// 最难优先：选确定格最少但 > 0 的（模拟"先啃硬骨头"）。
+  hardestFirst('最难优先');
+
+  const ChainStartStrategy(this.label);
+
+  final String label;
 }
 
 class _SolveReport {
@@ -2106,4 +2219,558 @@ bool _deduceLine(List<int> line, List<int> clues) {
   }
 
   return true;
+}
+
+/// 数织原始难度分（800–2400）到统一 Elo 量纲的标定曲线。
+///
+/// 锚点由 `scripts/calibrate_rating.dart` 对两个变体全部规格批量采样后
+/// 按分位数生成。数织原始分本身已接近 Elo 量纲，标定主要起拉伸与对齐作用。
+final RatingCalibration nonogramRatingCalibration = RatingCalibration(const [
+  RatingAnchor(1217, 800),
+  RatingAnchor(1299, 1000),
+  RatingAnchor(1381, 1250),
+  RatingAnchor(1842, 1550),
+  RatingAnchor(2002, 1900),
+]);
+
+/// 把数织求解器的难度评级转换为跨游戏统一的 [PuzzleRating]。
+///
+/// [NonogramDifficultyRating.score] 保留在 [PuzzleRating.rawScore] 中，
+/// 不再直接对外展示。
+PuzzleRating toPuzzleRating(NonogramDifficultyRating rating) {
+  return nonogramRatingCalibration.apply(
+    rating.score,
+    factors: {
+      'maxLogicTier': rating.maxLogicTier,
+      'propagationPasses': rating.propagationPasses,
+      'lookaheadSteps': rating.lookaheadSteps,
+      'maxLookaheadDepth': rating.maxLookaheadDepth,
+      'bottleneckIndex': rating.bottleneckIndex,
+      'clueComplexity': rating.clueComplexity,
+    },
+  );
+}
+
+/// 链式求解器：模拟人「选起点 → 沿 dirty 链推进 → 链断重找」的顺序。
+///
+/// 与 [_evaluatePuzzle] 的广度优先全扫相比，**求解结果完全相同**
+/// （同样的确定性格、同样的 L3 反证），区别只在推进顺序与测量能力：
+
+/// 链式求解器：模拟人「选起点 → 沿 dirty 链推进 → 链断重找」的顺序。
+///
+/// 与 [_evaluatePuzzle] 的广度优先全扫相比，**求解结果完全相同**
+/// （同样的确定性格、同样的 L3 反证），区别只在推进顺序与测量能力：
+/// 本函数产出 [SolveTrace]，记录链结构、断裂次数与断裂时的搜索面。
+///
+/// [strategy] 指定起点选择策略，用于验证指标对策略的敏感度。
+/// [allowLookahead] 为 false 时不做 L3 探测（纯 L1/L2 传播）。
+/// 返回 null 表示盘面出现矛盾。
+SolveTrace? solveChainBased({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+  ChainStartStrategy strategy = ChainStartStrategy.greedy,
+  bool allowLookahead = true,
+  int maxLookaheadProbes = 480,
+}) {
+  final total = rows * cols;
+  final state = List<int>.filled(total, -1);
+  final normRowClues = [for (final c in rowClues) _normalizeClues(c)];
+  final normColClues = [for (final c in colClues) _normalizeClues(c)];
+
+  final ctx = _ChainContext(
+    rows: rows,
+    cols: cols,
+    state: state,
+    rowClues: normRowClues,
+    colClues: normColClues,
+  );
+
+  var solved = 0;
+  final chains = <SolveChain>[];
+  final searchCostAtBreaks = <int>[];
+  var stuckCount = 0;
+
+  // 死循环保护：每轮至少要确定 1 格，否则说明 L3 探测失效。
+  var guard = 0;
+  while (solved < total && guard++ <= total) {
+    final before = solved;
+
+    // 1) 选起点：按策略挑一条有收益的行列
+    final start = ctx.pickStart(strategy);
+    if (start != null) {
+      final chain = ctx.advanceChain(start.$1, start.$2, start.$3);
+      if (chain == null) return null; // 矛盾
+      solved += chain.totalGain;
+      chains.add(chain);
+      if (solved < total) searchCostAtBreaks.add(total - solved);
+      continue;
+    }
+
+    // 2) 纯 L1/L2 已无法推进 → L3 反证突破
+    if (!allowLookahead) break;
+
+    final brokeIdx = ctx.findLookaheadBreak(
+      rowClues: rowClues,
+      colClues: colClues,
+      maxProbes: maxLookaheadProbes,
+    );
+    if (brokeIdx == null) break; // 真的解不动了
+
+    stuckCount++;
+    solved += 1; // 反证本身确定了 1 格
+
+    // 反证确定该格后，从该格所在行继续沿 dirty 链推进。
+    // 该格由 findLookaheadBreak 直接写入 state，不经过 applyRow，
+    // 因此要把这 1 格计入本链的 totalGain，否则统计值会少算卡点数。
+    final rawChain = ctx.advanceChain(true, brokeIdx ~/ cols, 1);
+    if (rawChain == null) return null;
+    final chain = SolveChain(
+      startIsRow: rawChain.startIsRow,
+      startIndex: rawChain.startIndex,
+      startGain: rawChain.startGain,
+      steps: rawChain.steps,
+      totalGain: rawChain.totalGain + 1,
+      unsolvedAtEnd: rawChain.unsolvedAtEnd,
+    );
+    solved += chain.totalGain;
+    chains.add(chain);
+    if (solved < total) searchCostAtBreaks.add(total - solved);
+
+    if (solved <= before) break; // 本轮无进展，避免死循环
+  }
+
+  return SolveTrace(
+    chains: chains,
+    breakCount: searchCostAtBreaks.length,
+    searchCostAtBreaks: searchCostAtBreaks,
+    stuckCount: stuckCount,
+  );
+}
+
+/// 链式推进的内部上下文。
+class _ChainContext {
+  _ChainContext({
+    required this.rows,
+    required this.cols,
+    required this.state,
+    required this.rowClues,
+    required this.colClues,
+  });
+
+  final int rows;
+  final int cols;
+  final List<int> state;
+  final List<List<int>> rowClues;
+  final List<List<int>> colClues;
+
+  int get total => rows * cols;
+
+  /// 在单行上演绎并写入 state，返回确定格数；矛盾返回 -1。
+  int applyRow(int r) {
+    final buf = List<int>.generate(cols, (c) => state[r * cols + c]);
+    if (!_deduceLine(buf, rowClues[r])) return -1;
+    var gain = 0;
+    for (var c = 0; c < cols; c++) {
+      if (buf[c] != state[r * cols + c]) {
+        state[r * cols + c] = buf[c];
+        gain++;
+      }
+    }
+    return gain;
+  }
+
+  /// 在单列上演绎并写入 state，返回确定格数；矛盾返回 -1。
+  int applyCol(int c) {
+    final buf = List<int>.generate(rows, (r) => state[r * cols + c]);
+    if (!_deduceLine(buf, colClues[c])) return -1;
+    var gain = 0;
+    for (var r = 0; r < rows; r++) {
+      if (buf[r] != state[r * cols + c]) {
+        state[r * cols + c] = buf[r];
+        gain++;
+      }
+    }
+    return gain;
+  }
+
+  /// 预演某行收益（不改 state），用于选起点。
+  int previewRow(int r) {
+    final buf = List<int>.generate(cols, (c) => state[r * cols + c]);
+    if (!_deduceLine(buf, rowClues[r])) return -1;
+    var gain = 0;
+    for (var c = 0; c < cols; c++) {
+      if (buf[c] != state[r * cols + c]) gain++;
+    }
+    return gain;
+  }
+
+  int previewCol(int c) {
+    final buf = List<int>.generate(rows, (r) => state[r * cols + c]);
+    if (!_deduceLine(buf, colClues[c])) return -1;
+    var gain = 0;
+    for (var r = 0; r < rows; r++) {
+      if (buf[r] != state[r * cols + c]) gain++;
+    }
+    return gain;
+  }
+
+  /// 按策略选起点，返回 (isRow, index, gain)；无收益时返回 null。
+  (bool, int, int)? pickStart(ChainStartStrategy strategy) {
+    var bestIsRow = false;
+    var bestIdx = -1;
+    var bestGain = 0;
+
+    for (var r = 0; r < rows; r++) {
+      final g = previewRow(r);
+      if (g <= 0) continue;
+      if (_isBetterStart(g, bestGain, strategy)) {
+        bestIsRow = true;
+        bestIdx = r;
+        bestGain = g;
+      }
+    }
+    for (var c = 0; c < cols; c++) {
+      final g = previewCol(c);
+      if (g <= 0) continue;
+      if (_isBetterStart(g, bestGain, strategy)) {
+        bestIsRow = false;
+        bestIdx = c;
+        bestGain = g;
+      }
+    }
+
+    if (bestIdx < 0) return null;
+    return (bestIsRow, bestIdx, bestGain);
+  }
+
+  /// 从起点出发沿 dirty 链推进，直到不再有进展。
+  ///
+  /// [startGain] 是起点本身的收益（L1 起点为预演值，L3 突破为 1）。
+  /// 返回 null 表示推进中出现矛盾。
+  SolveChain? advanceChain(bool startIsRow, int startIdx, int startGain) {
+    final dirtyRows = <int>{};
+    final dirtyCols = <int>{};
+
+    var totalGain = 0;
+    var steps = 0;
+
+    // 起点这一步
+    if (startIsRow) {
+      final g = applyRow(startIdx);
+      if (g < 0) return null;
+      totalGain += g;
+      for (var c = 0; c < cols; c++) {
+        dirtyCols.add(c);
+      }
+    } else {
+      final g = applyCol(startIdx);
+      if (g < 0) return null;
+      totalGain += g;
+      for (var r = 0; r < rows; r++) {
+        dirtyRows.add(r);
+      }
+    }
+    steps++;
+
+    // 沿 dirty 链推进
+    var progressed = true;
+    while (progressed) {
+      progressed = false;
+
+      for (final r in dirtyRows.toList()) {
+        dirtyRows.remove(r);
+        final g = applyRow(r);
+        if (g < 0) return null;
+        if (g > 0) {
+          totalGain += g;
+          steps++;
+          progressed = true;
+          for (var c = 0; c < cols; c++) {
+            dirtyCols.add(c);
+          }
+        }
+      }
+
+      for (final c in dirtyCols.toList()) {
+        dirtyCols.remove(c);
+        final g = applyCol(c);
+        if (g < 0) return null;
+        if (g > 0) {
+          totalGain += g;
+          steps++;
+          progressed = true;
+          for (var r = 0; r < rows; r++) {
+            dirtyRows.add(r);
+          }
+        }
+      }
+    }
+
+    var solvedNow = 0;
+    for (var i = 0; i < total; i++) {
+      if (state[i] != -1) solvedNow++;
+    }
+
+    return SolveChain(
+      startIsRow: startIsRow,
+      startIndex: startIdx,
+      startGain: startGain,
+      steps: steps,
+      totalGain: totalGain,
+      unsolvedAtEnd: total - solvedNow,
+    );
+  }
+
+  /// L3 反证探测：找一个「假设涂黑或留空会矛盾」的未解格。
+  ///
+  /// 找到后**直接把反证结论写入 state**（假设涂黑矛盾 → 该格必为空，反之亦然），
+  /// 并返回该格索引。找不到时返回 null。
+  int? findLookaheadBreak({
+    required List<List<int>> rowClues,
+    required List<List<int>> colClues,
+    required int maxProbes,
+  }) {
+    var probes = 0;
+    for (var idx = 0; idx < total; idx++) {
+      if (state[idx] != -1) continue;
+      if (probes >= maxProbes) break;
+
+      // 假设涂黑 → 若矛盾则该格必为空
+      probes++;
+      final try1 = List<int>.from(state)..[idx] = 1;
+      if (_probeContradictionTrace(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: try1,
+      ) != null) {
+        state[idx] = 0;
+        return idx;
+      }
+
+      if (probes >= maxProbes) break;
+
+      // 假设留空 → 若矛盾则该格必为黑
+      probes++;
+      final try0 = List<int>.from(state)..[idx] = 0;
+      if (_probeContradictionTrace(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: try0,
+      ) != null) {
+        state[idx] = 1;
+        return idx;
+      }
+    }
+    return null;
+  }
+}
+
+/// 判断候选起点收益 g 是否优于当前最优 best。
+bool _isBetterStart(int g, int best, ChainStartStrategy strategy) {
+  switch (strategy) {
+    case ChainStartStrategy.greedy:
+      return g > best;
+    case ChainStartStrategy.sequential:
+      return best == 0;
+    case ChainStartStrategy.hardestFirst:
+      return best == 0 || g < best;
+  }
+}
+
+/// 单次 L3 假设反证的人力成本记录。
+class LookaheadCost {
+  const LookaheadCost({
+    required this.probesNeeded,
+    required this.contradictionRounds,
+    required this.unsolvedBefore,
+  });
+
+  /// 找到这个可反证格之前，人需要假设多少个格（含成功那次）。
+  final int probesNeeded;
+
+  /// 假设成立后，要传播几轮才出现矛盾。
+  final int contradictionRounds;
+
+  /// 突破前还剩多少未解格（搜索面）。
+  final int unsolvedBefore;
+}
+
+/// 残局档 L3 假设反证的「人力可行性」画像。
+class LookaheadProfile {
+  const LookaheadProfile({
+    required this.costs,
+    required this.totalCells,
+    required this.solvedCompletely,
+  });
+
+  final List<LookaheadCost> costs;
+  final int totalCells;
+  final bool solvedCompletely;
+
+  int get stuckCount => costs.length;
+
+  /// 平均试错次数——人平均要假设多少格才能撞上可反证的那个。
+  double get avgProbes =>
+      costs.isEmpty ? 0.0 : costs.map((c) => c.probesNeeded).reduce((a, b) => a + b) / costs.length;
+
+  int get maxProbes =>
+      costs.isEmpty ? 0 : costs.map((c) => c.probesNeeded).reduce(max);
+
+  /// 平均反证链深度。
+  double get avgRounds =>
+      costs.isEmpty ? 0.0 : costs.map((c) => c.contradictionRounds).reduce((a, b) => a + b) / costs.length;
+
+  int get maxRounds =>
+      costs.isEmpty ? 0 : costs.map((c) => c.contradictionRounds).reduce(max);
+
+  /// 突破时的平均未解格占比——搜索面越大越难注意到。
+  double get avgUnsolvedRatio => costs.isEmpty
+      ? 0.0
+      : costs.map((c) => c.unsolvedBefore).reduce((a, b) => a + b) /
+          costs.length /
+          totalCells;
+}
+
+/// 测量残局档 L3 反证的人力成本。
+///
+/// 与 [solveChainBased] 不同，这里关心的是「人是否真的能找到突破口」：
+/// - [LookaheadCost.probesNeeded] 高 → 人要试很多格才撞上，实质上找不到
+/// - [LookaheadCost.contradictionRounds] 深 → 找到了也推不到矛盾
+/// 两者任一过高都意味着该卡点对人类不可行，需要降低残局档的假设深度。
+LookaheadProfile analyzeLookaheadCost({
+  required int rows,
+  required int cols,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+}) {
+  final total = rows * cols;
+  final state = List<int>.filled(total, -1);
+  final normRow = [for (final c in rowClues) _normalizeClues(c)];
+  final normCol = [for (final c in colClues) _normalizeClues(c)];
+
+  final costs = <LookaheadCost>[];
+  var solved = 0;
+  var guard = 0;
+
+  while (solved < total && guard++ <= total) {
+    // 传播到极限
+    final gain = _propagateToLimit(
+      rows: rows,
+      cols: cols,
+      state: state,
+      rowClues: normRow,
+      colClues: normCol,
+    );
+    if (gain < 0) break;
+    solved += gain;
+    if (solved >= total) break;
+
+    // L3：逐格假设，统计试错次数
+    var found = false;
+    var probeCount = 0;
+    final unsolvedBefore = total - solved;
+
+    for (var idx = 0; idx < total; idx++) {
+      if (state[idx] != -1) continue;
+
+      probeCount++;
+      final t1 = List<int>.from(state)..[idx] = 1;
+      final tr1 = _probeContradictionTrace(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: t1,
+      );
+      if (tr1 != null) {
+        state[idx] = 0;
+        solved++;
+        costs.add(LookaheadCost(
+          probesNeeded: probeCount,
+          contradictionRounds: tr1.rounds,
+          unsolvedBefore: unsolvedBefore,
+        ));
+        found = true;
+        break;
+      }
+
+      probeCount++;
+      final t0 = List<int>.from(state)..[idx] = 0;
+      final tr0 = _probeContradictionTrace(
+        rows: rows,
+        cols: cols,
+        rowClues: rowClues,
+        colClues: colClues,
+        state: t0,
+      );
+      if (tr0 != null) {
+        state[idx] = 1;
+        solved++;
+        costs.add(LookaheadCost(
+          probesNeeded: probeCount,
+          contradictionRounds: tr0.rounds,
+          unsolvedBefore: unsolvedBefore,
+        ));
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) break;
+  }
+
+  var real = 0;
+  for (var i = 0; i < total; i++) {
+    if (state[i] != -1) real++;
+  }
+
+  return LookaheadProfile(
+    costs: costs,
+    totalCells: total,
+    solvedCompletely: real >= total,
+  );
+}
+
+/// 全盘传播到极限，返回新增确定格数；矛盾返回 -1。
+int _propagateToLimit({
+  required int rows,
+  required int cols,
+  required List<int> state,
+  required List<List<int>> rowClues,
+  required List<List<int>> colClues,
+}) {
+  var totalGain = 0;
+  var progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (var r = 0; r < rows; r++) {
+      final buf = List<int>.generate(cols, (c) => state[r * cols + c]);
+      if (!_deduceLine(buf, rowClues[r])) return -1;
+      for (var c = 0; c < cols; c++) {
+        if (buf[c] != state[r * cols + c]) {
+          state[r * cols + c] = buf[c];
+          totalGain++;
+          progressed = true;
+        }
+      }
+    }
+    for (var c = 0; c < cols; c++) {
+      final buf = List<int>.generate(rows, (r) => state[r * cols + c]);
+      if (!_deduceLine(buf, colClues[c])) return -1;
+      for (var r = 0; r < rows; r++) {
+        if (buf[r] != state[r * cols + c]) {
+          state[r * cols + c] = buf[r];
+          totalGain++;
+          progressed = true;
+        }
+      }
+    }
+  }
+  return totalGain;
 }

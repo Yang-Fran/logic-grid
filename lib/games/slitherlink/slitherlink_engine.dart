@@ -1,6 +1,8 @@
 import 'dart:isolate';
 import 'dart:math';
 
+import '../../services/puzzle_rating.dart';
+
 enum SlitherlinkVariant { square, hex }
 
 enum SlitherlinkTechLevel {
@@ -675,6 +677,9 @@ class SlitherlinkGameState {
 
   bool get canUndo => _undoStack.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
+
+  /// 当前撤销栈深度，供 DFS 试探书签定位使用。
+  int get undoDepth => _undoStack.length;
   bool get isStrokeActive => _strokeSnapshot != null;
   int? get activeEdge => _lastEdge;
 
@@ -1622,4 +1627,34 @@ int _prunePrematureSubloops(
     }
   }
   return pruned;
+}
+
+/// 数回原始难度分（800–2400）到统一 Elo 量纲的标定曲线。
+///
+/// 锚点由 `scripts/calibrate_rating.dart` 对方形与六边形全部规格批量采样后
+/// 按分位数生成。
+final RatingCalibration slitherlinkRatingCalibration =
+    RatingCalibration(const [
+  RatingAnchor(1333, 800),
+  RatingAnchor(1712, 1000),
+  RatingAnchor(2010, 1250),
+  RatingAnchor(2239, 1550),
+  RatingAnchor(2389, 1900),
+]);
+
+/// 把数回求解器的难度评级转换为跨游戏统一的 [PuzzleRating]。
+///
+/// [SlitherlinkDifficultyRating.difficultyScore] 保留在 [PuzzleRating.rawScore]
+/// 中，不再直接对外展示。
+PuzzleRating toPuzzleRating(SlitherlinkDifficultyRating rating) {
+  return slitherlinkRatingCalibration.apply(
+    rating.difficultyScore,
+    factors: {
+      'maxTechLevel': rating.maxTechLevel.index,
+      'propagationRounds': rating.propagationRounds,
+      'cornerParitySteps': rating.cornerParitySteps,
+      'subloopAvoidSteps': rating.subloopAvoidSteps,
+      'clueDensity': rating.clueDensity,
+    },
+  );
 }

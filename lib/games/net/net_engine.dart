@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import '../../services/puzzle_rating.dart';
+
 enum NetVariant {
   classic('经典边界', '旋转方格管道，将所有终端无环路地连入中心电源'),
   wrap('环面穿边', '管道可穿过上下左右边界从对面连出，空间感更烧脑');
@@ -724,6 +726,37 @@ NetGameState generateNetPuzzle(NetConfig config, {int? seed}) {
 
 /// Evaluates the human-style logical difficulty of any Net puzzle state.
 NetDifficultyReport analyzeNetDifficulty(NetGameState state) => state.difficulty;
+
+/// Net 原始难度分到统一 Elo 量纲的标定曲线。
+///
+/// 锚点由 `scripts/calibrate_rating.dart` 对两个变体全部规格批量采样后
+/// 按分位数生成，保证 Net 的「入门 / 大师」与其他游戏落在同一区间。
+/// 重新标定时用脚本输出覆盖这张表即可，UI 层不需要改动。
+final RatingCalibration netRatingCalibration = RatingCalibration(const [
+  RatingAnchor(86, 800),
+  RatingAnchor(224, 1000),
+  RatingAnchor(308, 1250),
+  RatingAnchor(447, 1550),
+  RatingAnchor(591, 1900),
+]);
+
+/// 把 Net 求解器的原始报告转换为跨游戏统一的 [PuzzleRating]。
+///
+/// [NetDifficultyReport.score]（90–850 量纲）不再对外展示，只保留在
+/// [PuzzleRating.rawScore] 中供帮助页与调试使用。
+PuzzleRating toPuzzleRating(NetDifficultyReport report) {
+  return netRatingCalibration.apply(
+    report.score,
+    factors: {
+      'totalCells': report.totalCells,
+      'level1Steps': report.level1Steps,
+      'level2Steps': report.level2Steps,
+      'level3Steps': report.level3Steps,
+      'trialSteps': report.trialSteps,
+      'unsolvedCells': report.unsolvedCells,
+    },
+  );
+}
 
 class _NetDeductionStep {
   const _NetDeductionStep({
