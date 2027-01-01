@@ -135,7 +135,13 @@ class _NonogramScreenState extends State<NonogramScreen> {
   /// 询问本局体感难度并落盘，用于离线拟合难度权重。
   ///
   /// 直接关闭弹窗视为放弃标注，不写入任何数据。
-  Future<void> _collectCalibration(NonogramPuzzle puzzle) async {
+  ///
+  /// [snapshot] 必须是**结算弹窗之前**拍下的对局数据。若在弹窗之后读取实例
+  /// 字段，用户点「再来一局」时 `_loadNewPuzzle` 已经把它们重置成新一局的值。
+  Future<void> _collectCalibration(
+    NonogramPuzzle puzzle,
+    _CalibrationSnapshot snapshot,
+  ) async {
     if (!CalibrationService.instance.enabled) return;
     if (!mounted) return;
 
@@ -155,10 +161,10 @@ class _NonogramScreenState extends State<NonogramScreen> {
         rowClues: puzzle.rowClues,
         colClues: puzzle.colClues,
         solverScore: puzzle.rating.score,
-        elapsedSeconds: _elapsedSeconds,
-        hintsUsed: _hintsUsed,
-        usedUndo: _usedUndo,
-        resumed: _resumedFromSave,
+        elapsedSeconds: snapshot.elapsedSeconds,
+        hintsUsed: snapshot.hintsUsed,
+        usedUndo: snapshot.usedUndo,
+        resumed: snapshot.resumed,
         label: label,
         timestamp: DateTime.now().millisecondsSinceEpoch,
       ),
@@ -418,6 +424,17 @@ class _NonogramScreenState extends State<NonogramScreen> {
 
       if (!mounted) return;
       setState(() {});
+
+      // 采集用的对局数据必须在结算弹窗之前快照：弹窗里的「再来一局」会调用
+      // _loadNewPuzzle，把 _elapsedSeconds / _hintsUsed / _usedUndo /
+      // _resumedFromSave 全部重置。弹窗关闭后再读这些字段，拿到的是新一局的值。
+      final snapshot = _CalibrationSnapshot(
+        elapsedSeconds: _elapsedSeconds,
+        hintsUsed: _hintsUsed,
+        usedUndo: _usedUndo,
+        resumed: _resumedFromSave,
+      );
+
       await showVictoryDialog(
         context,
         gameTitle: _screenTitle,
@@ -433,7 +450,7 @@ class _NonogramScreenState extends State<NonogramScreen> {
       );
 
       // 难度标定采集：结算弹窗关闭后询问体感，不干扰正常通关流程。
-      await _collectCalibration(game.puzzle);
+      await _collectCalibration(game.puzzle, snapshot);
       return;
     }
 
@@ -1475,4 +1492,25 @@ class _NonogramPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _NonogramPainter oldDelegate) => true;
+}
+
+/// 结算弹窗之前拍下的对局数据快照。
+///
+/// 存在的原因：结算弹窗的「再来一局」会触发 `_loadNewPuzzle`，把
+/// `_elapsedSeconds` / `_hintsUsed` / `_usedUndo` / `_resumedFromSave`
+/// 全部重置成新一局的初始值。体感标注在弹窗关闭后才询问，若那时再读
+/// 实例字段，写进样本的就是新一局的数据——用时会变成「等标注弹窗的
+/// 几秒」，提示数恒为 0，撤销与续玩恒为 false。
+class _CalibrationSnapshot {
+  const _CalibrationSnapshot({
+    required this.elapsedSeconds,
+    required this.hintsUsed,
+    required this.usedUndo,
+    required this.resumed,
+  });
+
+  final int elapsedSeconds;
+  final int hintsUsed;
+  final bool usedUndo;
+  final bool resumed;
 }
